@@ -37,7 +37,16 @@
   /* ======================= PREÇOS ======================= */
   const pct = () => Number(String(S.cfg.desconto_pct || 0).replace(',', '.')) || 0;
   const unitDesc = p => p.propria === 'SIM' ? round2(p.preco * (1 - pct() / 100)) : p.preco;
-  const taxa = () => Number(String(S.cfg.taxa_entrega || 0).replace(',', '.')) || 0;
+  const chaveB = b => String(b || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const taxaPara = bairro => {
+    const k = chaveB(bairro);
+    for (const l of String(S.cfg.taxas_bairro || '').split(/\r?\n/)) {
+      const i = l.lastIndexOf('='); if (i < 1) continue;
+      if (chaveB(l.slice(0, i)) === k) { const v = Number(l.slice(i + 1).replace(/[^\d,.-]/g, '').replace(',', '.')); if (!isNaN(v)) return v; }
+    }
+    return Number(String(S.cfg.taxa_entrega || 0).replace(',', '.')) || 0;
+  };
+  const taxa = () => { const b = document.getElementById('bairro'); return taxaPara(b ? b.value : ''); };
   const itensEscolhidos = () => S.produtos.filter(p => S.qtd[p.cod] > 0);
   const totais = () => {
     let bruto = 0, total = 0, n = 0;
@@ -120,7 +129,7 @@
         </div>
       </form>`;
 
-    chips(); pintaLista(); resumoBarra();
+    chips(); pintaLista(); resumoBarra(); $('#bairro').addEventListener('input', resumoBarra);
     $('#busca').oninput = ev => { S.q = ev.target.value; if (S.q) S.cat = '__todos'; chips(); pintaLista(); };
     $('#fAss').onsubmit = enviar;
     $('#tel').oninput = ev => {
@@ -173,7 +182,7 @@
     const t = totais();
     $('#totTxt').textContent = brl(t.total) + ' por mês';
     $('#totSub').textContent = t.n ? t.n + (t.n === 1 ? ' item' : ' itens') + (t.bruto > t.total ? ' · você economiza ' + brl(t.bruto - t.total) : '') : 'Nenhum produto escolhido';
-    const tx = taxa(); if (tx > 0 && t.n) $('#totSub').textContent += ' · + entrega ' + brl(tx) + ' a cada envio';
+    const tx = taxa(); if (t.n) $('#totSub').textContent += tx > 0 ? ' · + entrega ' + brl(tx) + ' (bairro informado)' : ' · entrega: informe o bairro';
   }
 
   /* ======================= ENVIO ======================= */

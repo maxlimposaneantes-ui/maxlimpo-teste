@@ -146,6 +146,7 @@
       ${e.observacoes ? `<div class="emb-meta">Obs.: ${esc(e.observacoes)}</div>` : ''}
       <div class="env-acoes">
         ${e.wa ? `<a class="btn zap peq" style="text-decoration:none" href="${esc(e.wa)}" target="_blank" rel="noopener">Confirmar no WhatsApp</a>` : ''}
+        <button class="btn claro peq" data-act="recibo" data-id="${esc(e.id)}">🧾 Recibo 80 mm</button>
         ${admin() ? `<select data-ch="envst" data-id="${esc(e.id)}" aria-label="Situação do envio">${S.K.status_envio.map(s => `<option ${s === e.status ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
           <button class="btn peq" data-act="ed-env" data-id="${esc(e.id)}">Editar pedido / comprovante</button>
           <button class="btn claro peq" data-act="pago" data-id="${esc(e.id)}" data-p="${pago ? 'NAO' : 'SIM'}">${pago ? 'Desmarcar Pix' : 'Marcar Pix pago'}</button>
@@ -348,11 +349,13 @@
         <input id="pq" type="search" placeholder="Buscar produto para adicionar…" autocomplete="off">
         <div id="pres" class="sel-prod" style="margin-top:8px" hidden></div>
         <div id="pesc" style="margin-top:10px"></div>
-        <label>Taxa de entrega (R$)</label><input id="taxa" type="number" step="0.01" min="0" max="500" value="${esc(e.taxa_entrega)}" style="max-width:180px">
+        <label>Taxa de entrega (R$) — bairro ${esc(e.bairro || '')}</label><input id="taxa" type="number" step="0.01" min="0" max="500" value="${esc(e.taxa_entrega)}" style="max-width:180px">
+        <p class="emb-meta">Taxa cadastrada para este bairro: <b>${brl(e.taxa_bairro)}</b> <button type="button" class="btn claro peq" id="usaTaxa" style="margin:0 0 0 6px">Usar</button> · ajuste à mão se o parceiro cobrar outro valor.</p>
         <label>Observação do envio</label><input id="obs" maxlength="500" value="${esc(e.observacoes || '')}">
         <div id="tot" class="env-total"></div>
         <div class="linha-btn"><button class="btn verde" id="salvEnv" type="button">Salvar pedido</button>
-          ${e.wa ? `<a class="btn zap" style="text-decoration:none" href="${esc(e.wa)}" target="_blank" rel="noopener">Confirmar no WhatsApp</a>` : ''}</div>
+          ${e.wa ? `<a class="btn zap" style="text-decoration:none" href="${esc(e.wa)}" target="_blank" rel="noopener">Confirmar no WhatsApp</a>` : ''}
+          <button class="btn claro" type="button" data-act="recibo" data-id="${esc(e.id)}">🧾 Imprimir recibo 80 mm</button></div>
         <p class="emb-meta">Dica: salve antes de abrir o WhatsApp — a mensagem usa o último valor salvo.</p></div>
       <div class="card"><h2 style="margin-top:0">Pix deste pedido · ${brl(e.total)}</h2>
         <div class="pix"><code id="pixcod">${esc(e.pix)}</code>
@@ -381,6 +384,7 @@
         <tr class="tot"><td>Total do Pix</td><td>${brl(sub + taxa)}</td></tr></tbody></table>`;
     };
     $('#taxa').oninput = pintaTot;
+    $('#usaTaxa').onclick = () => { $('#taxa').value = e.taxa_bairro; pintaTot(); };
     $('#pesc').onclick = ev => {
       const b = ev.target.closest('button[data-q]'); if (!b) return;
       const i = F.lista.find(x => String(x.cod) === b.dataset.c);
@@ -439,6 +443,68 @@
     if (/^image\/|^application\/pdf|^text\/plain/.test(r.mime)) window.open(url, '_blank', 'noopener');
     else { const a = document.createElement('a'); a.href = url; a.download = r.nome; document.body.appendChild(a); a.click(); a.remove(); }
     setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
+  /* ======================= RECIBO (cupom 80 mm, sem valor fiscal) ======================= */
+  const cx = n => Number(n || 0).toFixed(2).replace('.', ',');
+  const cortaNome = (t, n) => { t = String(t); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+  function imprimirRecibo(id) {
+    const e = S.d.envios.find(x => x.id === id);
+    if (!e) return aviso('Envio não encontrado.', true);
+    const w = window.open('', '_blank');             // abre já no clique, antes de qualquer espera (evita bloqueio de pop-up)
+    if (!w) return aviso('O navegador bloqueou a janela de impressão. Libere pop-ups para este site.', true);
+    const c = S.d.config, agora = new Date();
+    let bruto = 0, sub = 0, nIt = 0;
+    const itens = (e.linhas || []).map(l => {
+      const p = S.d.produtos.find(x => String(x.cod) === String(l.cod));
+      const unit = Number(l.unit_desc), sb = round2(unit * l.qtd);
+      sub += sb; nIt += l.qtd; bruto += (p && l.propria === 'SIM' ? Number(p.preco) : unit) * l.qtd;
+      return `<div class="it"><div>${esc(l.nome)}${l.volume ? ' ' + esc(l.volume) : ''}</div><div class="r"><span>${l.qtd} x ${cx(unit)}</span><span>${cx(sb)}</span></div></div>`;
+    }).join('');
+    const desc = round2(bruto - sub), pago = e.pago === 'SIM';
+    const doc = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Recibo ${esc(e.id)}</title>
+<style>
+@page{size:80mm auto;margin:0}
+*{box-sizing:border-box}
+body{margin:0;background:#eee}
+.cupom{width:72mm;margin:0 auto;padding:4mm 2mm 8mm;background:#fff;color:#000;font:12px/1.35 "Courier New",Courier,monospace}
+.c{text-align:center}.b{font-weight:700}.g{font-size:15px}
+hr{border:0;border-top:1px dashed #000;margin:5px 0}
+.r{display:flex;justify-content:space-between;gap:6px}
+.it{margin:3px 0}.it>div:first-child{word-break:break-word}
+.tot{font-size:15px;font-weight:700}
+.ass{margin-top:22px;border-top:1px solid #000;text-align:center;padding-top:2px;font-size:11px}
+@media print{body{background:#fff}.cupom{margin:0;width:72mm}.nao{display:none}}
+.nao{width:72mm;margin:8px auto;text-align:center;font:13px sans-serif}.nao button{font:inherit;padding:8px 14px;cursor:pointer}
+</style></head><body>
+<div class="nao"><button onclick="window.print()">Imprimir</button> <span>Papel 80 mm, sem margens.</span></div>
+<div class="cupom">
+<div class="c b g">MAXLIMPO</div>
+<div class="c">Produtos de limpeza · Cáceres-MT</div>
+<div class="c">CNPJ ${esc(String(c.pix_chave).replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5'))}</div>
+<div class="c">WhatsApp ${esc(fmtTel(String(c.whatsapp_loja || '').replace(/^55/, '')))}</div>
+<hr><div class="c b">RECIBO DE ENTREGA</div><div class="c">*** SEM VALOR FISCAL ***</div><hr>
+<div class="r"><span>Pedido</span><span>${esc(e.id)}</span></div>
+<div class="r"><span>Entrega prevista</span><span>${fmtData(e.data_prevista)}</span></div>
+<div class="r"><span>Emissão</span><span>${p2(agora.getDate())}/${p2(agora.getMonth() + 1)}/${agora.getFullYear()} ${p2(agora.getHours())}:${p2(agora.getMinutes())}</span></div>
+<hr><div class="b">CLIENTE</div>
+<div>${esc(e.nome || '')}</div><div>${esc(fmtTel(e.telefone))}</div><div>${esc(e.endereco || '')}</div>
+<hr><div class="r b"><span>ITEM</span><span>QTD x UNIT   TOTAL</span></div>
+${itens}
+<hr>
+<div class="r"><span>Itens (${nIt})</span><span>R$ ${cx(sub)}</span></div>
+${desc > 0 ? `<div class="r"><span>Desc. assinante já incluído</span><span>R$ ${cx(desc)}</span></div>` : ''}
+<div class="r"><span>Taxa de entrega</span><span>R$ ${cx(e.taxa_entrega)}</span></div>
+<hr><div class="r tot"><span>TOTAL</span><span>R$ ${cx(e.total)}</span></div><hr>
+<div class="r"><span>Pagamento</span><span>Pix</span></div>
+<div class="r"><span>Situação</span><span class="b">${pago ? 'PAGO' : 'A PAGAR'}</span></div>
+${e.observacoes ? `<div>Obs.: ${esc(cortaNome(e.observacoes, 120))}</div>` : ''}
+<div class="ass">Assinatura de quem recebeu</div>
+<div class="c" style="margin-top:10px">Obrigado pela preferência!</div>
+<div class="c">www.maxlimpo.com.br</div>
+</div></body></html>`;
+    w.document.open(); w.document.write(doc); w.document.close();
+    w.onload = () => setTimeout(() => { try { w.focus(); w.print(); } catch (x) { /* o botão Imprimir fica na página */ } }, 250);
   }
 
   /* ======================= PRODUTOS ======================= */
@@ -500,13 +566,14 @@
     ['alertas_min', 'Alertas da agenda, em minutos antes (1020 = véspera às 16h · 120 = no dia às 7h)', 'text'],
     ['emails_equipe', 'E-mails da equipe (resumo diário às 6h e aviso de nova inscrição), separados por vírgula', 'text'],
     ['pedido_minimo', 'Pedido mínimo mensal (R$, 0 = sem mínimo)', 'number'],
-    ['taxa_entrega', 'Taxa de entrega padrão (R$) — somada a cada pedido; dá para ajustar em cada envio', 'number']
+    ['taxa_entrega', 'Taxa de entrega para bairro que NÃO está na tabela abaixo (R$)', 'number'],
+    ['taxas_bairro', 'Taxa de entrega por bairro — uma linha por bairro, no formato: Centro = 8,00 (valor cobrado pelo parceiro)', 'area']
   ];
   function vConfig() {
     if (!admin()) return go('hoje');
     const c = S.d.config;
     app().innerHTML = `<h1>Configurações</h1>
-      <form id="fCfg" class="card">${CAMPOS_CFG.map(([k, r, t]) => `<label>${r}</label><input name="${k}" type="${t}" ${t === 'number' ? 'step="any" min="0"' : ''} value="${esc(c[k] || '')}">`).join('')}
+      <form id="fCfg" class="card">${CAMPOS_CFG.map(([k, r, t]) => t === 'area' ? `<label>${r}</label><textarea name="${k}" rows="8" style="font-family:ui-monospace,Consolas,monospace">${esc(c[k] || '')}</textarea>` : `<label>${r}</label><input name="${k}" type="${t}" ${t === 'number' ? 'step="any" min="0"' : ''} value="${esc(c[k] || '')}">`).join('')}
         <p class="emb-meta" style="margin-top:10px">Mudar os alertas ou a hora vale para os próximos envios criados. Para refazer a agenda de envios já criados, apague os eventos e use "Sincronizar agenda" na tela Hoje.</p>
         <button class="btn verde" type="submit">Salvar configurações</button></form>`;
     $('#fCfg').onsubmit = async ev => {
@@ -577,6 +644,7 @@
           aplica(await api('moverEnvio', { id: d.id, data: n })); aviso('Data alterada.'); return refresh();
         }
         case 'ed-env': return go('envio', d.id);
+        case 'recibo': return void imprimirRecibo(d.id);
         case 'cp-pix': { const t = $('#pixcod').textContent; try { await navigator.clipboard.writeText(t); return void aviso('Pix copia e cola copiado.'); } catch (x) { return void aviso('Selecione o código e copie.', true); } }
         case 'ver-comp': return void await abrirComprovante(S.f.envAtual, Number(d.i));
         case 'del-comp': if (!confirm('Remover este comprovante? O arquivo vai para a lixeira do Drive.')) return; aplica(await api('removerComprovante', { id: S.f.envAtual, i: Number(d.i) })); aviso('Comprovante removido.'); return go('envio', S.f.envAtual);
