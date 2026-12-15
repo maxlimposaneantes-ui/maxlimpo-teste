@@ -116,7 +116,7 @@
     const t = $('#topo'); t.hidden = false;
     const itens = travado ? [] : [['hoje', 'Hoje'], ['envios', 'Envios'], ['assinantes', 'Assinantes'], ['produtos', 'Produtos']]
       .concat(admin() ? [['config', 'Configurações'], ['usuarios', 'Usuários']] : []).concat([['senha', 'Minha senha']]);
-    const ativa = { assinante: 'assinantes', produto: 'produtos' }[S.view] || S.view;
+    const ativa = { assinante: 'assinantes', produto: 'produtos', envio: 'envios' }[S.view] || S.view;
     t.innerHTML = `<div class="topo-in">
       <img src="logo-recortado.webp" alt="MAXLIMPO"><span class="tt">Assinaturas</span>
       <span class="quem">${esc(S.user.nome)} · ${esc(S.user.perfil)}</span>
@@ -127,7 +127,7 @@
 
   function go(view, param) {
     S.view = view; renderTopo(false); window.scrollTo(0, 0);
-    ({ hoje: vHoje, envios: vEnvios, assinantes: vAssinantes, assinante: vFormAss, produtos: vProdutos, produto: vFormProd, config: vConfig, usuarios: vUsuarios, senha: () => telaSenha(false) })[view](param);
+    ({ hoje: vHoje, envios: vEnvios, envio: vFormEnvio, assinantes: vAssinantes, assinante: vFormAss, produtos: vProdutos, produto: vFormProd, config: vConfig, usuarios: vUsuarios, senha: () => telaSenha(false) })[view](param);
   }
 
   /* ======================= ENVIOS: CARTÃO ======================= */
@@ -139,13 +139,15 @@
     return `<article class="env-card ${aberto(e) ? '' : 'fim'}">
       <div class="emb-topo"><b>${esc(e.nome || e.assinante_id)}</b>
         <span><span class="badge env-st-${stIdx(e.status)}">${esc(e.status)}</span> <span class="chip ${pago ? 'pg-sim' : 'pg-nao'}">Pix ${pago ? 'pago' : 'pendente'}</span></span></div>
-      <div class="emb-meta"><b>${fmtData(e.data_prevista)}</b> · ${esc(e.bairro || '')} · ${esc(fmtTel(e.telefone))} · ${brl(e.valor)}</div>
+      <div class="emb-meta"><b>${fmtData(e.data_prevista)}</b> · ${esc(e.bairro || '')} · ${esc(fmtTel(e.telefone))}</div>
+      <div class="env-valor"><span class="vt">${brl(e.total)}</span><span class="vd">produtos ${brl(e.valor)} + entrega ${brl(e.taxa_entrega)}</span>${e.editado === 'SIM' ? '<span class="chip">pedido editado</span>' : ''}${(e.comprovantes || []).length ? `<span class="chip pg-sim">📎 ${e.comprovantes.length} comprovante(s)</span>` : ''}</div>
       <div class="emb-meta">${esc(e.endereco || '')}</div>
       <ul class="env-itens">${(e.linhas || []).map(l => `<li>${l.qtd}x ${esc(l.nome)}${l.volume ? ' ' + esc(l.volume) : ''}</li>`).join('')}</ul>
       ${e.observacoes ? `<div class="emb-meta">Obs.: ${esc(e.observacoes)}</div>` : ''}
       <div class="env-acoes">
         ${e.wa ? `<a class="btn zap peq" style="text-decoration:none" href="${esc(e.wa)}" target="_blank" rel="noopener">Confirmar no WhatsApp</a>` : ''}
         ${admin() ? `<select data-ch="envst" data-id="${esc(e.id)}" aria-label="Situação do envio">${S.K.status_envio.map(s => `<option ${s === e.status ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
+          <button class="btn peq" data-act="ed-env" data-id="${esc(e.id)}">Editar pedido / comprovante</button>
           <button class="btn claro peq" data-act="pago" data-id="${esc(e.id)}" data-p="${pago ? 'NAO' : 'SIM'}">${pago ? 'Desmarcar Pix' : 'Marcar Pix pago'}</button>
           <button class="btn claro peq" data-act="mover" data-id="${esc(e.id)}" data-d="${esc(e.data_prevista)}">Mudar data</button>` : ''}
       </div></article>`;
@@ -327,6 +329,118 @@
     };
   }
 
+  /* ======================= PEDIDO DE UM ENVIO: EDITAR, TAXA E COMPROVANTE ======================= */
+  const EXT_OK = ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'txt', 'csv', 'doc', 'docx', 'xls', 'xlsx', 'odt'];
+  const tamTxt = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+  const lerArquivo = f => new Promise((ok, er) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => er(new Error('Não consegui ler o arquivo.')); r.readAsDataURL(f); });
+
+  function vFormEnvio(id) {
+    if (!admin()) { aviso('Somente administradores editam pedidos.', true); return go('envios'); }
+    const e = S.d.envios.find(x => x.id === id);
+    if (!e) return go('envios');
+    const prod = cod => S.d.produtos.find(p => String(p.cod) === String(cod));
+    const F = S.f.fenv = { lista: (e.linhas || []).map(i => ({ cod: i.cod, qtd: i.qtd })) };
+    app().innerHTML = `<p><button class="btn claro peq" data-act="go" data-v="envios">← Envios</button></p>
+      <h1>Pedido de ${esc(e.nome || e.assinante_id)}</h1>
+      <p class="emb-meta">Entrega em <b>${fmtData(e.data_prevista)}</b> · ${esc(e.endereco || '')} · ${esc(fmtTel(e.telefone))} · <span class="badge env-st-${stIdx(e.status)}">${esc(e.status)}</span></p>
+      <div class="card"><h2 style="margin-top:0">Produtos deste envio</h2>
+        <p class="emb-meta">A alteração vale só para este envio (a assinatura continua igual).</p>
+        <input id="pq" type="search" placeholder="Buscar produto para adicionar…" autocomplete="off">
+        <div id="pres" class="sel-prod" style="margin-top:8px" hidden></div>
+        <div id="pesc" style="margin-top:10px"></div>
+        <label>Taxa de entrega (R$)</label><input id="taxa" type="number" step="0.01" min="0" max="500" value="${esc(e.taxa_entrega)}" style="max-width:180px">
+        <label>Observação do envio</label><input id="obs" maxlength="500" value="${esc(e.observacoes || '')}">
+        <div id="tot" class="env-total"></div>
+        <div class="linha-btn"><button class="btn verde" id="salvEnv" type="button">Salvar pedido</button>
+          ${e.wa ? `<a class="btn zap" style="text-decoration:none" href="${esc(e.wa)}" target="_blank" rel="noopener">Confirmar no WhatsApp</a>` : ''}</div>
+        <p class="emb-meta">Dica: salve antes de abrir o WhatsApp — a mensagem usa o último valor salvo.</p></div>
+      <div class="card"><h2 style="margin-top:0">Pix deste pedido · ${brl(e.total)}</h2>
+        <div class="pix"><code id="pixcod">${esc(e.pix)}</code>
+          <button class="btn claro peq" data-act="cp-pix" type="button" style="margin:0">Copiar Pix copia e cola</button></div></div>
+      <div class="card"><h2 style="margin-top:0">Comprovante de pagamento</h2>
+        <div id="lcomp">${(e.comprovantes || []).map(c => `<div class="prod"><div class="nm"><b>📎 ${esc(c.nome)}</b><small>${tamTxt(c.tam)} · ${fmtDH(c.data)} · ${esc(c.por || '')}</small></div>
+          <button class="btn claro peq" style="margin:0" data-act="ver-comp" data-i="${c.i}">Abrir</button>
+          <button class="btn perigo peq" style="margin:0" data-act="del-comp" data-i="${c.i}">Remover</button></div>`).join('') || '<p class="vazio">Nenhum comprovante anexado.</p>'}</div>
+        <div id="zona" class="zona" tabindex="0">Clique aqui e cole o print (Ctrl+V), arraste um arquivo ou escolha abaixo<br>
+          <input id="arq" type="file" multiple accept="image/*,.pdf,.doc,.docx,.txt,.csv,.xls,.xlsx,.odt"></div>
+        <p class="emb-meta">Aceita imagem, PDF, DOC/DOCX, TXT, XLS/XLSX e CSV (até 6 MB cada). Fica guardado no Drive da MAXLIMPO e só abre por aqui.</p>
+        <button class="btn claro peq" data-act="pago" data-id="${esc(e.id)}" data-p="${e.pago === 'SIM' ? 'NAO' : 'SIM'}">${e.pago === 'SIM' ? 'Desmarcar Pix pago' : 'Marcar Pix como pago'}</button>
+      </div>`;
+
+    const pintaTot = () => {
+      let bruto = 0, sub = 0;
+      const linhas = F.lista.map(i => { const p = prod(i.cod); if (!p) return ''; bruto += Number(p.preco) * i.qtd; sub += unitDesc(p) * i.qtd;
+        return `<div class="prod sel"><div class="nm"><b>${esc(p.nome)}${p.volume ? ' ' + esc(p.volume) : ''}${p.propria === 'SIM' ? `<span class="selo">-${pct()}%</span>` : ''}</b><small>${brl(unitDesc(p))} cada</small></div>
+        <div class="qtd"><button type="button" data-q="-1" data-c="${esc(i.cod)}">−</button><output>${i.qtd}</output><button type="button" data-q="1" data-c="${esc(i.cod)}">+</button></div>
+        <button type="button" class="btn perigo peq" style="margin:0" data-q="x" data-c="${esc(i.cod)}">Remover</button></div>`; }).join('');
+      $('#pesc').innerHTML = linhas || '<p class="vazio">Nenhum produto. Adicione ao menos um.</p>';
+      const taxa = Math.max(0, Number($('#taxa').value) || 0);
+      $('#tot').innerHTML = `<table class="resumo"><tbody><tr><td>Produtos (já com desconto)</td><td>${brl(sub)}</td></tr>
+        ${bruto > sub ? `<tr><td>Desconto de assinante incluído</td><td>${brl(bruto - sub)}</td></tr>` : ''}
+        <tr><td>Taxa de entrega</td><td>${brl(taxa)}</td></tr>
+        <tr class="tot"><td>Total do Pix</td><td>${brl(sub + taxa)}</td></tr></tbody></table>`;
+    };
+    $('#taxa').oninput = pintaTot;
+    $('#pesc').onclick = ev => {
+      const b = ev.target.closest('button[data-q]'); if (!b) return;
+      const i = F.lista.find(x => String(x.cod) === b.dataset.c);
+      if (b.dataset.q === 'x' || (i.qtd + Number(b.dataset.q)) < 1) F.lista = F.lista.filter(x => x !== i); else i.qtd = Math.min(20, i.qtd + Number(b.dataset.q));
+      pintaTot();
+    };
+    $('#pq').oninput = ev => {
+      const q = semAcento(ev.target.value).trim(), box = $('#pres');
+      if (q.length < 2) { box.hidden = true; return; }
+      const l = S.d.produtos.filter(p => p.ativo === 'SIM' && semAcento(p.nome + ' ' + p.volume + ' ' + p.categoria).indexOf(q) >= 0).slice(0, 12);
+      box.hidden = false;
+      box.innerHTML = l.length ? l.map(p => `<div class="prod"><div class="nm"><b>${esc(p.nome)}${p.volume ? ' ' + esc(p.volume) : ''}</b><small>${esc(p.categoria)}</small></div><div class="preco"><b>${brl(unitDesc(p))}</b></div><button type="button" class="btn claro peq" style="margin:0" data-add="${esc(p.cod)}">Adicionar</button></div>`).join('') : '<p class="vazio">Nada encontrado.</p>';
+    };
+    $('#pres').onclick = ev => {
+      const b = ev.target.closest('button[data-add]'); if (!b) return;
+      const i = F.lista.find(x => String(x.cod) === b.dataset.add);
+      if (i) i.qtd = Math.min(20, i.qtd + 1); else F.lista.push({ cod: b.dataset.add, qtd: 1 });
+      pintaTot();
+    };
+    $('#salvEnv').onclick = async ev => {
+      const bt = ev.currentTarget; bt.disabled = true;
+      try { aplica(await api('editarEnvio', { id: e.id, lista: F.lista, taxa_entrega: $('#taxa').value || 0, obs: $('#obs').value })); aviso('Pedido salvo.'); vFormEnvio(e.id); }
+      catch (er) { bt.disabled = false; aviso(er.message, true); }
+    };
+
+    /* comprovante: colar print, arrastar ou escolher */
+    async function enviarArquivos(files) {
+      for (const f of files) {
+        const ext = (/\.([A-Za-z0-9]+)$/.exec(f.name) || [])[1];
+        const nome = ext ? f.name : (f.type === 'image/png' || !f.type ? 'print.png' : f.name);
+        const ex = (/\.([A-Za-z0-9]+)$/.exec(nome) || [])[1];
+        if (!ex || EXT_OK.indexOf(ex.toLowerCase()) < 0) { aviso('Tipo de arquivo não aceito: ' + f.name, true); continue; }
+        if (f.size > 6 * 1048576) { aviso(f.name + ' passa de 6 MB.', true); continue; }
+        aviso('Enviando ' + nome + '…');
+        try { aplica(await api('anexarComprovante', { id: e.id, nome: nome, dados: await lerArquivo(f) })); aviso('Comprovante anexado.'); }
+        catch (er) { aviso(er.message, true); return vFormEnvio(e.id); }
+      }
+      vFormEnvio(e.id);
+    }
+    $('#arq').onchange = ev => enviarArquivos(Array.from(ev.target.files));
+    const zona = $('#zona');
+    zona.onpaste = ev => { const fs = Array.from((ev.clipboardData || {}).files || []); if (fs.length) { ev.preventDefault(); enviarArquivos(fs); } };
+    zona.ondragover = ev => { ev.preventDefault(); zona.classList.add('on'); };
+    zona.ondragleave = () => zona.classList.remove('on');
+    zona.ondrop = ev => { ev.preventDefault(); zona.classList.remove('on'); enviarArquivos(Array.from(ev.dataTransfer.files)); };
+    document.onpaste = ev => { if (S.view === 'envio' && !/INPUT|TEXTAREA/.test((ev.target || {}).tagName || '')) { const fs = Array.from((ev.clipboardData || {}).files || []); if (fs.length) { ev.preventDefault(); enviarArquivos(fs); } } };
+    S.f.envAtual = e.id;
+    pintaTot();
+  }
+
+  async function abrirComprovante(id, i) {
+    const r = await api('baixarComprovante', { id, i });
+    const bin = atob(r.dados), arr = new Uint8Array(bin.length);
+    for (let k = 0; k < bin.length; k++) arr[k] = bin.charCodeAt(k);
+    const url = URL.createObjectURL(new Blob([arr], { type: r.mime }));
+    if (/^image\/|^application\/pdf|^text\/plain/.test(r.mime)) window.open(url, '_blank', 'noopener');
+    else { const a = document.createElement('a'); a.href = url; a.download = r.nome; document.body.appendChild(a); a.click(); a.remove(); }
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
   /* ======================= PRODUTOS ======================= */
   function vProdutos() {
     const F = S.f.prod = S.f.prod || { q: '', tipo: '' };
@@ -385,7 +499,8 @@
     ['hora_envio', 'Hora do evento na agenda (0 a 23)', 'number'],
     ['alertas_min', 'Alertas da agenda, em minutos antes (1020 = véspera às 16h · 120 = no dia às 7h)', 'text'],
     ['emails_equipe', 'E-mails da equipe (resumo diário às 6h e aviso de nova inscrição), separados por vírgula', 'text'],
-    ['pedido_minimo', 'Pedido mínimo mensal (R$, 0 = sem mínimo)', 'number']
+    ['pedido_minimo', 'Pedido mínimo mensal (R$, 0 = sem mínimo)', 'number'],
+    ['taxa_entrega', 'Taxa de entrega padrão (R$) — somada a cada pedido; dá para ajustar em cada envio', 'number']
   ];
   function vConfig() {
     if (!admin()) return go('hoje');
@@ -439,7 +554,7 @@
     m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(txt); if (m) return m[3] + '-' + p2(m[2]) + '-' + p2(m[1]);
     return '';
   }
-  const refresh = () => go(S.view === 'assinante' || S.view === 'produto' ? 'hoje' : S.view);
+  const refresh = () => go(S.view === 'assinante' || S.view === 'produto' ? 'hoje' : S.view === 'envio' ? 'envios' : S.view);
 
   document.addEventListener('click', async ev => {
     const el = ev.target.closest('[data-act]'); if (!el) return;
@@ -455,12 +570,16 @@
         case 'cp-resumo': try { await navigator.clipboard.writeText(S.resumo); return void aviso('Resumo copiado.'); } catch (e) { $('#txtResumo').select(); return void aviso('Selecione e copie o texto.', true); }
         case 'zap-resumo': return void window.open('https://wa.me/?text=' + encodeURIComponent(S.resumo), '_blank', 'noopener');
         case 'sync': el.disabled = true; try { aplica(await api('sincronizar')); aviso('Agenda e envios sincronizados.'); } finally { el.disabled = false; } return go('hoje');
-        case 'pago': aplica(await api('statusEnvio', { id: d.id, pago: d.p })); aviso(d.p === 'SIM' ? 'Pix marcado como pago.' : 'Pix marcado como pendente.'); return refresh();
+        case 'pago': aplica(await api('statusEnvio', { id: d.id, pago: d.p })); aviso(d.p === 'SIM' ? 'Pix marcado como pago.' : 'Pix marcado como pendente.'); return S.view === 'envio' ? go('envio', d.id) : refresh();
         case 'mover': {
           const n = lerData(prompt('Nova data do envio (DD/MM/AAAA):', fmtData(d.d)));
           if (!n) return;
           aplica(await api('moverEnvio', { id: d.id, data: n })); aviso('Data alterada.'); return refresh();
         }
+        case 'ed-env': return go('envio', d.id);
+        case 'cp-pix': { const t = $('#pixcod').textContent; try { await navigator.clipboard.writeText(t); return void aviso('Pix copia e cola copiado.'); } catch (x) { return void aviso('Selecione o código e copie.', true); } }
+        case 'ver-comp': return void await abrirComprovante(S.f.envAtual, Number(d.i));
+        case 'del-comp': if (!confirm('Remover este comprovante? O arquivo vai para a lixeira do Drive.')) return; aplica(await api('removerComprovante', { id: S.f.envAtual, i: Number(d.i) })); aviso('Comprovante removido.'); return go('envio', S.f.envAtual);
         case 'novo-ass': return go('assinante');
         case 'ed-ass': return go('assinante', d.id);
         case 'st-ass': {

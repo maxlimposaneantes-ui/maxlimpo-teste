@@ -37,6 +37,7 @@
   /* ======================= PREÇOS ======================= */
   const pct = () => Number(String(S.cfg.desconto_pct || 0).replace(',', '.')) || 0;
   const unitDesc = p => p.propria === 'SIM' ? round2(p.preco * (1 - pct() / 100)) : p.preco;
+  const taxa = () => Number(String(S.cfg.taxa_entrega || 0).replace(',', '.')) || 0;
   const itensEscolhidos = () => S.produtos.filter(p => S.qtd[p.cod] > 0);
   const totais = () => {
     let bruto = 0, total = 0, n = 0;
@@ -172,6 +173,7 @@
     const t = totais();
     $('#totTxt').textContent = brl(t.total) + ' por mês';
     $('#totSub').textContent = t.n ? t.n + (t.n === 1 ? ' item' : ' itens') + (t.bruto > t.total ? ' · você economiza ' + brl(t.bruto - t.total) : '') : 'Nenhum produto escolhido';
+    const tx = taxa(); if (tx > 0 && t.n) $('#totSub').textContent += ' · + entrega ' + brl(tx) + ' a cada envio';
   }
 
   /* ======================= ENVIO ======================= */
@@ -203,7 +205,8 @@
   function sucesso(r) {
     window.scrollTo(0, 0);
     const c = S.cfg;
-    const pix = pixCopiaCola(c.pix_chave, c.pix_nome, c.pix_cidade, r.total);
+    const tx = Number(r.taxa_entrega) || 0;
+    const pix = pixCopiaCola(c.pix_chave, c.pix_nome, c.pix_cidade, r.total + tx);
     const zap = 'https://wa.me/' + String(c.whatsapp_loja || '').replace(/\D/g, '') + '?text=' + encodeURIComponent('Olá! Acabei de fazer a assinatura mensal pelo site (protocolo ' + r.protocolo + ').');
     app().innerHTML = `
       <section class="hero"><img src="logo-recortado.webp" alt="MAXLIMPO">
@@ -214,7 +217,9 @@
         <table class="resumo"><tbody>
           ${(r.linhas || []).map(l => `<tr><td>${l.qtd}x ${esc(l.nome)}${l.volume ? ' ' + esc(l.volume) : ''}</td><td>${brl(l.subtotal)}</td></tr>`).join('')}
           ${r.desconto > 0 ? `<tr><td>Desconto de assinante</td><td>− ${brl(r.desconto)}</td></tr>` : ''}
-          <tr class="tot"><td>Total por mês</td><td>${brl(r.total)}</td></tr>
+          <tr><td>Produtos por mês</td><td>${brl(r.total)}</td></tr>
+          <tr><td>Taxa de entrega</td><td>${tx > 0 ? brl(tx) : 'grátis'}</td></tr>
+          <tr class="tot"><td>Total por mês</td><td>${brl(r.total + tx)}</td></tr>
         </tbody></table>
         <p class="emb-meta">Entrega todo dia <b>${esc(r.dia_envio)}</b> de cada mês (nos meses curtos, no último dia).</p>
         <div class="aviso-caixa">Antes de cada entrega, a MAXLIMPO chama você no WhatsApp para confirmar. Nessa hora, faça o Pix e envie o <b>comprovante</b> na mesma conversa.</div>

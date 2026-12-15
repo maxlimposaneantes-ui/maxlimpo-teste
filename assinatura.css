@@ -52,3 +52,10 @@ table.resumo tr.tot td{font-weight:800;color:var(--azul-esc);border-bottom:0}
 .sel-prod{display:grid;gap:6px;max-height:300px;overflow:auto;border:2px solid var(--borda);border-radius:14px;padding:8px;background:#fafcfe}
 textarea.resumo-txt{min-height:240px;font-family:ui-monospace,Consolas,monospace;font-size:.8rem}
 @media(min-width:700px){.hero{padding:26px}.barra{margin:14px 0 0;border-radius:16px;border:2px solid var(--azul-claro)}}
+.env-valor{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:4px 0}
+.env-valor .vt{font-size:1.25rem;font-weight:800;color:var(--azul-esc)}
+.env-valor .vd{font-size:.78rem;color:var(--suave)}
+.zona{border:2px dashed var(--azul-claro);border-radius:14px;padding:16px;text-align:center;font-size:.86rem;background:#fafcfe;margin-top:10px;outline:none}
+.zona.on,.zona:focus{border-color:var(--verde);background:#f6fbef}
+.zona input{margin-top:8px;max-width:100%}
+.env-total{margin-top:10px}
