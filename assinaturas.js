@@ -1,0 +1,500 @@
+/* MAXLIMPO · Assinaturas · PAINEL DE CONTROLE (frontend)
+ * Página estática (GitHub Pages). NENHUM dado de cliente e nenhum segredo ficam aqui:
+ * login, senhas e dados ficam no Apps Script/Planilha. Só a URL pública do web app é configurada abaixo. */
+(function () {
+  'use strict';
+
+  /* ======================= CONFIGURAÇÃO ======================= */
+  const CONFIG = {
+    API_URL: 'https://script.google.com/macros/s/AKfycbxso9J2Als7wP1N-1y4Qg-l_bFR5tOfsPNEOnfCbF8kAP6WRG-XEh38ntdE0we1pRFP/exec' // termina em /exec
+  };
+  const FIM = ['Entregue', 'Pulou o mês'];
+
+  /* ======================= ESTADO E UTILITÁRIOS ======================= */
+  const S = { token: null, user: null, K: { status_assinante: [], status_envio: [] }, d: null, view: 'hoje', f: {}, mes: '', resumo: null };
+  const $ = (s, r) => (r || document).querySelector(s);
+  const app = () => $('#app');
+  const admin = () => S.user && S.user.perfil === 'admin';
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const p2 = n => ('0' + n).slice(-2);
+  const brl = n => Number(n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const fmtData = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? m[3] + '/' + m[2] + '/' + m[1] : '—'; };
+  const fmtDH = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(iso || ''); return m ? m[3] + '/' + m[2] + ' ' + m[4] + ':' + m[5] : fmtData(iso); };
+  const fmtTel = t => { t = String(t || ''); return t.length === 11 ? `(${t.slice(0, 2)}) ${t.slice(2, 7)}-${t.slice(7)}` : t.length === 10 ? `(${t.slice(0, 2)}) ${t.slice(2, 6)}-${t.slice(6)}` : t; };
+  const semAcento = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const hoje = () => (S.d && S.d.hoje) || (() => { const d = new Date(); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); })();
+  const soma = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); };
+  const mesDe = iso => iso.slice(0, 7);
+  const nomeMes = m => { const [a, n] = m.split('-'); return ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'][Number(n) - 1] + '/' + a; };
+  const pct = () => Number(String((S.d && S.d.config.desconto_pct) || 0).replace(',', '.')) || 0;
+  const round2 = n => Math.round(n * 100) / 100;
+  const unitDesc = p => p.propria === 'SIM' ? round2(Number(p.preco) * (1 - pct() / 100)) : Number(p.preco);
+
+  let tAviso;
+  function aviso(msg, erro) {
+    const el = $('#aviso'); el.textContent = msg; el.className = 'on' + (erro ? ' erro' : '');
+    clearTimeout(tAviso); tAviso = setTimeout(() => { el.className = ''; }, erro ? 5000 : 2600);
+  }
+  const guardar = (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch (e) { /* ignora */ } };
+  const ler = k => { try { return sessionStorage.getItem(k); } catch (e) { return null; } };
+
+  async function api(action, dados) {
+    if (/COLE_AQUI/.test(CONFIG.API_URL)) throw new Error('Configure a API_URL no início do assinaturas.js.');
+    let r;
+    try { r = await fetch(CONFIG.API_URL, { method: 'POST', body: JSON.stringify(Object.assign({ action, token: S.token }, dados || {})) }); }
+    catch (e) { throw new Error('Sem conexão com o servidor.'); }
+    let j;
+    try { j = await r.json(); } catch (e) { throw new Error('Resposta inválida do servidor.'); }
+    if (!j.ok) {
+      if (/Sessão expirada/.test(j.erro || '')) sair(true);
+      throw new Error(j.erro || 'Erro desconhecido.');
+    }
+    return j;
+  }
+  const aplica = r => { if (r && r.assinantes) { S.d = r; S.K = r.constantes || S.K; } return r; };
+  async function carregar() { aplica(await api('painel')); }
+
+  /* ======================= LOGIN / SESSÃO ======================= */
+  function telaLogin(msg) {
+    $('#topo').hidden = true;
+    app().innerHTML = `<div class="card login">
+      <img src="logo-recortado.webp" alt="MAXLIMPO">
+      <h1 style="text-align:center">Assinaturas</h1>
+      ${msg ? `<p class="chip vermelho">${esc(msg)}</p>` : ''}
+      <form id="fLogin" autocomplete="on">
+        <label for="lg">Usuário</label><input id="lg" name="username" autocomplete="username" autocapitalize="none" required>
+        <label for="sn">Senha</label><input id="sn" name="password" type="password" autocomplete="current-password" required>
+        <button class="btn" style="width:100%" type="submit">Entrar</button>
+      </form>
+      <p style="text-align:center;margin-top:14px"><a href="index.html" style="color:var(--suave);font-size:.85rem">← Voltar ao site</a></p></div>`;
+    $('#fLogin').onsubmit = async ev => {
+      ev.preventDefault();
+      const b = $('button', ev.target); b.disabled = true; b.textContent = 'Entrando…';
+      try {
+        const r = await api('login', { login: $('#lg').value, senha: $('#sn').value });
+        S.token = r.token; S.user = r.usuario; S.K = r.constantes; guardar('mx_tok_ass', r.token);
+        iniciarApp();
+      } catch (e) { b.disabled = false; b.textContent = 'Entrar'; aviso(e.message, true); }
+    };
+  }
+
+  async function iniciarApp() {
+    if (S.user.trocar_senha === 'SIM') return telaSenha(true);
+    app().innerHTML = '<p class="carregando">Carregando…</p>'; renderTopo(false);
+    try { await carregar(); } catch (e) { return aviso(e.message, true); }
+    go('hoje');
+  }
+
+  function sair(expirou) {
+    if (S.token && !expirou) api('sair').catch(() => { });
+    S.token = null; S.user = null; S.d = null; guardar('mx_tok_ass', null);
+    telaLogin(expirou ? 'Sessão expirada. Entre novamente.' : '');
+  }
+
+  function telaSenha(forcada) {
+    renderTopo(forcada);
+    app().innerHTML = `<h1>${forcada ? 'Defina uma nova senha' : 'Alterar minha senha'}</h1>
+      <div class="card" style="max-width:420px">
+        ${forcada ? '<p class="chip">Primeiro acesso: troque a senha provisória para continuar.</p>' : ''}
+        <form id="fSenha">
+          <label>Senha atual</label><input id="sa" type="password" autocomplete="current-password" required>
+          <label>Nova senha (mín. 6 caracteres)</label><input id="sb" type="password" autocomplete="new-password" required minlength="6">
+          <label>Repita a nova senha</label><input id="sc" type="password" autocomplete="new-password" required minlength="6">
+          <button class="btn verde" type="submit">Salvar senha</button>
+        </form></div>`;
+    $('#fSenha').onsubmit = async ev => {
+      ev.preventDefault();
+      if ($('#sb').value !== $('#sc').value) return aviso('As senhas novas não conferem.', true);
+      const b = $('button', ev.target); b.disabled = true;
+      try { const r = await api('trocarSenha', { atual: $('#sa').value, nova: $('#sb').value }); S.user = r.usuario; aviso('Senha alterada.'); iniciarApp(); }
+      catch (e) { b.disabled = false; aviso(e.message, true); }
+    };
+  }
+
+  /* ======================= TOPO / NAVEGAÇÃO ======================= */
+  function renderTopo(travado) {
+    const t = $('#topo'); t.hidden = false;
+    const itens = travado ? [] : [['hoje', 'Hoje'], ['envios', 'Envios'], ['assinantes', 'Assinantes'], ['produtos', 'Produtos']]
+      .concat(admin() ? [['config', 'Configurações'], ['usuarios', 'Usuários']] : []).concat([['senha', 'Minha senha']]);
+    const ativa = { assinante: 'assinantes', produto: 'produtos' }[S.view] || S.view;
+    t.innerHTML = `<div class="topo-in">
+      <img src="logo-recortado.webp" alt="MAXLIMPO"><span class="tt">Assinaturas</span>
+      <span class="quem">${esc(S.user.nome)} · ${esc(S.user.perfil)}</span>
+      <button class="btn claro peq" data-act="sair">Sair</button>
+      ${itens.length ? '<nav class="menu">' + itens.map(i => `<button data-act="go" data-v="${i[0]}" class="${ativa === i[0] ? 'on' : ''}">${i[1]}</button>`).join('') + '</nav>' : ''}
+    </div>`;
+  }
+
+  function go(view, param) {
+    S.view = view; renderTopo(false); window.scrollTo(0, 0);
+    ({ hoje: vHoje, envios: vEnvios, assinantes: vAssinantes, assinante: vFormAss, produtos: vProdutos, produto: vFormProd, config: vConfig, usuarios: vUsuarios, senha: () => telaSenha(false) })[view](param);
+  }
+
+  /* ======================= ENVIOS: CARTÃO ======================= */
+  const stIdx = s => Math.max(0, S.K.status_envio.indexOf(s));
+  const aberto = e => FIM.indexOf(e.status) < 0;
+
+  function cardEnvio(e) {
+    const pago = e.pago === 'SIM';
+    return `<article class="env-card ${aberto(e) ? '' : 'fim'}">
+      <div class="emb-topo"><b>${esc(e.nome || e.assinante_id)}</b>
+        <span><span class="badge env-st-${stIdx(e.status)}">${esc(e.status)}</span> <span class="chip ${pago ? 'pg-sim' : 'pg-nao'}">Pix ${pago ? 'pago' : 'pendente'}</span></span></div>
+      <div class="emb-meta"><b>${fmtData(e.data_prevista)}</b> · ${esc(e.bairro || '')} · ${esc(fmtTel(e.telefone))} · ${brl(e.valor)}</div>
+      <div class="emb-meta">${esc(e.endereco || '')}</div>
+      <ul class="env-itens">${(e.linhas || []).map(l => `<li>${l.qtd}x ${esc(l.nome)}${l.volume ? ' ' + esc(l.volume) : ''}</li>`).join('')}</ul>
+      ${e.observacoes ? `<div class="emb-meta">Obs.: ${esc(e.observacoes)}</div>` : ''}
+      <div class="env-acoes">
+        ${e.wa ? `<a class="btn zap peq" style="text-decoration:none" href="${esc(e.wa)}" target="_blank" rel="noopener">Confirmar no WhatsApp</a>` : ''}
+        ${admin() ? `<select data-ch="envst" data-id="${esc(e.id)}" aria-label="Situação do envio">${S.K.status_envio.map(s => `<option ${s === e.status ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
+          <button class="btn claro peq" data-act="pago" data-id="${esc(e.id)}" data-p="${pago ? 'NAO' : 'SIM'}">${pago ? 'Desmarcar Pix' : 'Marcar Pix pago'}</button>
+          <button class="btn claro peq" data-act="mover" data-id="${esc(e.id)}" data-d="${esc(e.data_prevista)}">Mudar data</button>` : ''}
+      </div></article>`;
+  }
+
+  /* ======================= HOJE ======================= */
+  function vHoje() {
+    const h = hoje(), am = soma(h, 1), E = S.d.envios, A = S.d.assinantes;
+    const ativosHoje = E.filter(e => e.data_prevista === h && e.status !== 'Pulou o mês');
+    const ativosAm = E.filter(e => e.data_prevista === am && e.status !== 'Pulou o mês');
+    const novos = A.filter(a => a.status === 'Novo');
+    const kpi = (esp, n, rot, cls) => `<button class="kpi ${cls || ''}" data-act="kpi" data-k="${esp}"><b>${n}</b><span>${rot}</span></button>`;
+    const F = filtrosEsp();
+    app().innerHTML = `<h1>Hoje · ${fmtData(h)}</h1>
+      <div class="kpis">
+        ${kpi('hoje', ativosHoje.length, 'Envios hoje')}
+        ${kpi('confirmar', E.filter(F.confirmar).length, 'Falta confirmar (hoje e amanhã)', 'alerta')}
+        ${kpi('enviar', E.filter(F.enviar).length, 'Confirmados, a separar/enviar')}
+        ${kpi('pix', E.filter(F.pix).length, 'Pix pendente', 'alerta')}
+        ${kpi('atrasados', E.filter(F.atrasados).length, 'Atrasados', 'alerta')}
+        <button class="kpi ${novos.length ? 'alerta' : ''}" data-act="novos"><b>${novos.length}</b><span>Novas inscrições para ativar</span></button>
+      </div>
+      <div class="linha-btn" style="margin-top:12px">
+        <button class="btn verde peq" data-act="resumo" data-d="${h}" style="margin:0">Resumo de hoje para o grupo</button>
+        <button class="btn claro peq" data-act="resumo" data-d="${am}" style="margin:0">Resumo de amanhã</button>
+        ${admin() ? '<button class="btn claro peq" data-act="sync" style="margin:0">Sincronizar agenda</button>' : ''}
+      </div>
+      <div id="boxResumo"></div>
+      ${novos.length ? `<h2>Novas inscrições</h2>${novos.map(cardAssinante).join('')}` : ''}
+      <h2>Envios de hoje (${ativosHoje.length})</h2>
+      ${ativosHoje.length ? ativosHoje.map(cardEnvio).join('') : '<p class="vazio">Nenhum envio programado para hoje.</p>'}
+      <h2>Envios de amanhã (${ativosAm.length})</h2>
+      ${ativosAm.length ? ativosAm.map(cardEnvio).join('') : '<p class="vazio">Nenhum envio programado para amanhã.</p>'}`;
+    pintaResumo();
+  }
+
+  function pintaResumo() {
+    const box = $('#boxResumo'); if (!box || !S.resumo) return;
+    box.innerHTML = `<div class="card" style="margin-top:12px"><h2 style="margin-top:0">Resumo para o grupo da MAXLIMPO</h2>
+      <textarea id="txtResumo" class="resumo-txt" readonly>${esc(S.resumo)}</textarea>
+      <div class="linha-btn"><button class="btn zap" data-act="cp-resumo" style="margin-top:10px">Copiar</button>
+      <button class="btn zap" data-act="zap-resumo" style="margin-top:10px">Abrir WhatsApp e escolher o grupo</button></div>
+      <p class="emb-meta" style="margin-top:8px">No WhatsApp, escolha o grupo da MAXLIMPO e toque em enviar.</p></div>`;
+  }
+
+  /* ======================= ENVIOS: LISTA ======================= */
+  function filtrosEsp() {
+    const h = hoje(), am = soma(h, 1);
+    return {
+      hoje: e => e.data_prevista === h && e.status !== 'Pulou o mês',
+      confirmar: e => e.status === 'Pendente' && e.data_prevista >= h && e.data_prevista <= am,
+      enviar: e => ['Cliente confirmou', 'Separado'].indexOf(e.status) >= 0 && e.data_prevista <= am,
+      pix: e => e.status !== 'Pulou o mês' && e.pago !== 'SIM' && e.data_prevista <= am,
+      atrasados: e => aberto(e) && e.data_prevista < h
+    };
+  }
+  const NOME_ESP = { hoje: 'Envios de hoje', confirmar: 'Falta confirmar', enviar: 'A separar/enviar', pix: 'Pix pendente', atrasados: 'Atrasados' };
+
+  function vEnvios() {
+    const F = S.f.envios = S.f.envios || { q: '', status: '', mes: mesDe(hoje()), esp: '' };
+    const meses = Array.from(new Set(S.d.envios.map(e => e.mes).concat([mesDe(hoje())]))).sort();
+    app().innerHTML = `<h1>Envios</h1>
+      <div class="card"><div class="filtros">
+        <div><label>Buscar (nome, bairro, telefone)</label><input id="fq" value="${esc(F.q)}"></div>
+        <div><label>Mês</label><select id="fm"><option value="">Todos</option>${meses.map(m => `<option value="${m}" ${F.mes === m ? 'selected' : ''}>${nomeMes(m)}</option>`).join('')}</select></div>
+        <div><label>Situação</label><select id="fs"><option value="">Todas</option>${S.K.status_envio.map(s => `<option ${F.status === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div>
+      </div>${F.esp ? `<p style="margin-top:10px"><span class="chip azul">Filtro: ${NOME_ESP[F.esp]}</span> <button class="btn claro peq" data-act="limpa-esp">limpar</button></p>` : ''}</div>
+      <div id="res"></div>`;
+    const pinta = () => {
+      const q = semAcento(F.q).trim(), esp = F.esp ? filtrosEsp()[F.esp] : null;
+      const l = S.d.envios.filter(e => (!esp || esp(e)) && (!F.mes || F.esp ? true : e.mes === F.mes) && (!F.status || e.status === F.status) &&
+        (!q || semAcento([e.nome, e.bairro, e.telefone, e.assinante_id].join(' ')).indexOf(q) >= 0)).sort((a, b) => a.data_prevista.localeCompare(b.data_prevista) || String(a.nome).localeCompare(String(b.nome)));
+      $('#res').innerHTML = (l.length ? `<p class="emb-meta">${l.length} envio(s) · ${brl(l.filter(e => e.status !== 'Pulou o mês').reduce((a, e) => a + e.valor, 0))}</p>` + l.map(cardEnvio).join('') : '<p class="vazio">Nenhum envio encontrado.</p>');
+    };
+    const liga = (id, k) => { $(id).oninput = $(id).onchange = ev => { F[k] = ev.target.value; pinta(); }; };
+    liga('#fq', 'q'); liga('#fm', 'mes'); liga('#fs', 'status');
+    pinta();
+  }
+
+  /* ======================= ASSINANTES ======================= */
+  const corSt = { Novo: 'env-st-1', Ativo: 'env-st-4', Pausado: 'env-st-5', Cancelado: 'env-st-0' };
+
+  function cardAssinante(a) {
+    return `<article class="env-card">
+      <div class="emb-topo"><b>${esc(a.nome)} <small style="color:var(--suave)">${esc(a.id)}</small></b><span class="badge ${corSt[a.status] || ''}">${esc(a.status)}</span></div>
+      <div class="emb-meta">${esc(fmtTel(a.telefone))} · dia ${esc(a.dia_envio)} · ${esc(a.bairro)} · <b>${brl(a.total)}/mês</b></div>
+      <div class="emb-meta">${esc(a.endereco)}, ${esc(a.numero)}${a.complemento ? ' (' + esc(a.complemento) + ')' : ''}${a.referencia ? ' · Ref.: ' + esc(a.referencia) : ''}</div>
+      <ul class="env-itens">${a.linhas.map(l => `<li>${l.qtd}x ${esc(l.nome)}${l.volume ? ' ' + esc(l.volume) : ''}</li>`).join('')}</ul>
+      ${a.observacoes ? `<div class="emb-meta">Obs.: ${esc(a.observacoes)}</div>` : ''}
+      <div class="env-acoes">
+        <a class="btn zap peq" style="text-decoration:none" href="https://wa.me/55${esc(a.telefone)}" target="_blank" rel="noopener">WhatsApp</a>
+        ${admin() ? `<button class="btn claro peq" data-act="ed-ass" data-id="${esc(a.id)}">Editar</button>
+          ${a.status !== 'Ativo' && a.status !== 'Cancelado' ? `<button class="btn verde peq" data-act="st-ass" data-id="${esc(a.id)}" data-s="Ativo">${a.status === 'Novo' ? 'Ativar assinatura' : 'Reativar'}</button>` : ''}
+          ${a.status === 'Cancelado' ? `<button class="btn claro peq" data-act="st-ass" data-id="${esc(a.id)}" data-s="Ativo">Reativar</button>` : ''}
+          ${a.status === 'Ativo' ? `<button class="btn claro peq" data-act="st-ass" data-id="${esc(a.id)}" data-s="Pausado">Pausar</button>` : ''}
+          ${a.status !== 'Cancelado' ? `<button class="btn perigo peq" data-act="st-ass" data-id="${esc(a.id)}" data-s="Cancelado">Cancelar</button>` : ''}` : ''}
+      </div></article>`;
+  }
+
+  function vAssinantes() {
+    const F = S.f.ass = S.f.ass || { q: '', status: 'Ativo' };
+    const cont = s => S.d.assinantes.filter(a => a.status === s).length;
+    app().innerHTML = `<h1>Assinantes</h1>
+      <div class="kpis" style="grid-template-columns:repeat(2,1fr)">
+        <div class="kpi static"><b>${cont('Ativo')}</b><span>Assinaturas ativas</span></div>
+        <div class="kpi static"><b>${brl(S.d.assinantes.filter(a => a.status === 'Ativo').reduce((x, a) => x + a.total, 0))}</b><span>Receita mensal prevista</span></div>
+      </div>
+      <div class="card" style="margin-top:12px"><div class="filtros">
+        <div><label>Buscar (nome, telefone, bairro)</label><input id="aq" value="${esc(F.q)}"></div>
+        <div><label>Situação</label><select id="as"><option value="">Todas</option>${S.K.status_assinante.map(s => `<option ${F.status === s ? 'selected' : ''}>${s} (${cont(s)})</option>`).join('')}</select></div>
+      </div></div>
+      ${admin() ? '<div class="linha-btn"><button class="btn verde peq" data-act="novo-ass">+ Novo assinante</button></div><br>' : ''}
+      <div id="res"></div>`;
+    const pinta = () => {
+      const q = semAcento(F.q).trim();
+      const l = S.d.assinantes.filter(a => (!F.status || a.status === F.status) && (!q || semAcento([a.nome, a.telefone, a.bairro, a.id].join(' ')).indexOf(q) >= 0)).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+      $('#res').innerHTML = l.length ? l.map(cardAssinante).join('') : '<p class="vazio">Nenhum assinante encontrado.</p>';
+    };
+    $('#aq').oninput = ev => { F.q = ev.target.value; pinta(); };
+    $('#as').onchange = ev => { F.status = ev.target.value.replace(/ \(\d+\)$/, ''); pinta(); };
+    pinta();
+  }
+
+  /* ---- formulário de assinante ---- */
+  function vFormAss(id) {
+    if (!admin()) return go('assinantes');
+    const a = id ? S.d.assinantes.find(x => x.id === id) : { dia_envio: 10, lista: [] };
+    const F = S.f.form = { lista: (a.lista || []).map(i => ({ cod: i.cod, qtd: i.qtd })), q: '' };
+    const campo = (k, rot, extra) => `<div><label>${rot}</label><input name="${k}" value="${esc(a[k] == null ? '' : a[k])}" ${extra || ''}></div>`;
+    app().innerHTML = `<p><button class="btn claro peq" data-act="go" data-v="assinantes">← Assinantes</button></p>
+      <h1>${id ? 'Editar ' + esc(a.nome) : 'Novo assinante'}</h1>
+      <form id="fAss" class="card"><div class="grid2">
+        ${campo('nome', 'Nome completo *', 'required maxlength="80"')}${campo('telefone', 'Telefone com DDD *', 'required maxlength="20" inputmode="tel"')}
+        ${campo('endereco', 'Rua / avenida *', 'required maxlength="120"')}${campo('numero', 'Número *', 'required maxlength="15"')}
+        ${campo('bairro', 'Bairro *', 'required maxlength="60"')}${campo('complemento', 'Complemento', 'maxlength="60"')}
+        ${campo('referencia', 'Ponto de referência', 'maxlength="120"')}
+        <div><label>Dia do mês para envio *</label><input name="dia_envio" type="number" min="1" max="31" required value="${esc(a.dia_envio)}"></div>
+      </div>
+      <label>Observações internas</label><textarea name="observacoes" maxlength="1000">${esc(a.observacoes || '')}</textarea>
+      <h2>Produtos da assinatura</h2>
+      <input id="pq" type="search" placeholder="Buscar produto para adicionar…" autocomplete="off">
+      <div id="pres" class="sel-prod" style="margin-top:8px" hidden></div>
+      <div id="pesc" style="margin-top:10px"></div>
+      <div class="linha-btn"><button class="btn verde" type="submit">Salvar</button></div></form>`;
+    const prod = cod => S.d.produtos.find(p => String(p.cod) === String(cod));
+    const pintaEsc = () => {
+      let tot = 0;
+      const l = F.lista.map(i => { const p = prod(i.cod); if (!p) return ''; tot += unitDesc(p) * i.qtd; return `<div class="prod sel"><div class="nm"><b>${esc(p.nome)}${p.volume ? ' ' + esc(p.volume) : ''}${p.propria === 'SIM' ? `<span class="selo">-${pct()}%</span>` : ''}</b><small>${brl(unitDesc(p))} cada</small></div>
+        <div class="qtd"><button type="button" data-q="-1" data-c="${esc(i.cod)}">−</button><output>${i.qtd}</output><button type="button" data-q="1" data-c="${esc(i.cod)}">+</button></div>
+        <button type="button" class="btn perigo peq" style="margin:0" data-q="x" data-c="${esc(i.cod)}">Remover</button></div>`; }).join('');
+      $('#pesc').innerHTML = (l || '<p class="vazio">Nenhum produto escolhido.</p>') + (F.lista.length ? `<p style="text-align:right"><b>Total mensal: ${brl(tot)}</b></p>` : '');
+    };
+    $('#pesc').onclick = ev => {
+      const b = ev.target.closest('button[data-q]'); if (!b) return;
+      const i = F.lista.find(x => String(x.cod) === b.dataset.c);
+      if (b.dataset.q === 'x' || (i.qtd + Number(b.dataset.q)) < 1) F.lista = F.lista.filter(x => x !== i); else i.qtd = Math.min(20, i.qtd + Number(b.dataset.q));
+      pintaEsc();
+    };
+    $('#pq').oninput = ev => {
+      const q = semAcento(ev.target.value).trim(), box = $('#pres');
+      if (q.length < 2) { box.hidden = true; return; }
+      const l = S.d.produtos.filter(p => p.ativo === 'SIM' && semAcento(p.nome + ' ' + p.volume + ' ' + p.categoria).indexOf(q) >= 0).slice(0, 12);
+      box.hidden = false;
+      box.innerHTML = l.length ? l.map(p => `<div class="prod"><div class="nm"><b>${esc(p.nome)}${p.volume ? ' ' + esc(p.volume) : ''}</b><small>${esc(p.categoria)}</small></div><div class="preco"><b>${brl(unitDesc(p))}</b></div><button type="button" class="btn claro peq" style="margin:0" data-add="${esc(p.cod)}">Adicionar</button></div>`).join('') : '<p class="vazio">Nada encontrado.</p>';
+    };
+    $('#pres').onclick = ev => {
+      const b = ev.target.closest('button[data-add]'); if (!b) return;
+      const i = F.lista.find(x => String(x.cod) === b.dataset.add);
+      if (i) i.qtd = Math.min(20, i.qtd + 1); else F.lista.push({ cod: b.dataset.add, qtd: 1 });
+      pintaEsc();
+    };
+    pintaEsc();
+    $('#fAss').onsubmit = async ev => {
+      ev.preventDefault();
+      const bt = $('button[type=submit]', ev.target); bt.disabled = true;
+      const d = { id: id || '', lista: F.lista }; new FormData(ev.target).forEach((v, k) => { d[k] = v; });
+      try { aplica(await api('salvarAssinante', { assinante: d })); aviso('Assinante salvo.'); go('assinantes'); }
+      catch (er) { bt.disabled = false; aviso(er.message, true); }
+    };
+  }
+
+  /* ======================= PRODUTOS ======================= */
+  function vProdutos() {
+    const F = S.f.prod = S.f.prod || { q: '', tipo: '' };
+    app().innerHTML = `<h1>Produtos da assinatura</h1>
+      <p class="emb-meta">Carga inicial: tabela de preços de 12/10/2026. Fabricação própria recebe ${pct()}% de desconto. Produtos inativos não aparecem no formulário do site.</p>
+      <div class="card"><div class="filtros">
+        <div><label>Buscar (nome, código, categoria)</label><input id="pq" value="${esc(F.q)}"></div>
+        <div><label>Tipo</label><select id="pt"><option value="">Todos</option><option value="SIM" ${F.tipo === 'SIM' ? 'selected' : ''}>Fabricação própria</option><option value="NAO" ${F.tipo === 'NAO' ? 'selected' : ''}>Revenda</option><option value="INATIVO" ${F.tipo === 'INATIVO' ? 'selected' : ''}>Inativos</option></select></div>
+      </div></div>
+      ${admin() ? '<div class="linha-btn"><button class="btn verde peq" data-act="novo-prod">+ Novo produto</button></div><br>' : ''}
+      <div class="rolavel"><table class="tab"><thead><tr><th>Cód.</th><th>Produto</th><th>Categoria</th><th>Preço</th><th>Tipo</th><th></th></tr></thead><tbody id="res"></tbody></table></div>`;
+    const pinta = () => {
+      const q = semAcento(F.q).trim();
+      const l = S.d.produtos.filter(p => (!F.tipo || (F.tipo === 'INATIVO' ? p.ativo !== 'SIM' : p.propria === F.tipo)) &&
+        (!q || semAcento([p.cod, p.nome, p.volume, p.categoria].join(' ')).indexOf(q) >= 0)).slice(0, 300);
+      $('#res').innerHTML = l.length ? l.map(p => `<tr><td>${esc(p.cod)}</td><td>${esc(p.nome)}${p.volume ? ' ' + esc(p.volume) : ''}${p.ativo !== 'SIM' ? ' <span class="chip vermelho">inativo</span>' : ''}</td><td>${esc(p.categoria)}</td>
+        <td>${brl(p.preco)}${p.propria === 'SIM' ? `<br><small>assinante: ${brl(unitDesc(p))}</small>` : ''}</td><td>${p.propria === 'SIM' ? 'Própria' : 'Revenda'}</td>
+        <td>${admin() ? `<button class="btn claro peq" data-act="ed-prod" data-c="${esc(p.cod)}">Editar</button>` : ''}</td></tr>`).join('') : '<tr><td colspan="6" class="vazio">Nenhum produto.</td></tr>';
+    };
+    $('#pq').oninput = ev => { F.q = ev.target.value; pinta(); };
+    $('#pt').onchange = ev => { F.tipo = ev.target.value; pinta(); };
+    pinta();
+  }
+
+  function vFormProd(cod) {
+    if (!admin()) return go('produtos');
+    const p = cod ? S.d.produtos.find(x => String(x.cod) === String(cod)) : { propria: 'NAO', ativo: 'SIM' };
+    const sel = (k, a, b) => `<select name="${k}"><option value="${a[0]}" ${p[k] === a[0] ? 'selected' : ''}>${a[1]}</option><option value="${b[0]}" ${p[k] === b[0] ? 'selected' : ''}>${b[1]}</option></select>`;
+    app().innerHTML = `<p><button class="btn claro peq" data-act="go" data-v="produtos">← Produtos</button></p>
+      <h1>${cod ? 'Editar produto ' + esc(cod) : 'Novo produto'}</h1>
+      <form id="fProd" class="card"><div class="grid2">
+        <div><label>Código *</label><input name="cod" value="${esc(p.cod || '')}" ${cod ? 'readonly' : ''} required maxlength="12"></div>
+        <div><label>Nome *</label><input name="nome" value="${esc(p.nome || '')}" required maxlength="120"></div>
+        <div><label>Categoria</label><input name="categoria" value="${esc(p.categoria || '')}" maxlength="60"></div>
+        <div><label>Volume (ex.: 5 L)</label><input name="volume" value="${esc(p.volume || '')}" maxlength="20"></div>
+        <div><label>Preço (R$) *</label><input name="preco" type="number" step="0.01" min="0.01" value="${esc(p.preco || '')}" required></div>
+        <div><label>Tipo</label>${sel('propria', ['SIM', 'Fabricação própria (recebe desconto)'], ['NAO', 'Revenda (sem desconto)'])}</div>
+        <div><label>Aparece no site?</label>${sel('ativo', ['SIM', 'Sim, ativo'], ['NAO', 'Não, inativo'])}</div>
+      </div><div class="linha-btn"><button class="btn verde" type="submit">Salvar</button></div></form>`;
+    $('#fProd').onsubmit = async ev => {
+      ev.preventDefault();
+      const bt = $('button[type=submit]', ev.target); bt.disabled = true;
+      const d = {}; new FormData(ev.target).forEach((v, k) => { d[k] = v; });
+      d.cod = d.cod || p.cod;
+      try { const r = await api('salvarProduto', { produto: d }); S.d.produtos = r.produtos; aviso('Produto salvo.'); go('produtos'); }
+      catch (er) { bt.disabled = false; aviso(er.message, true); }
+    };
+  }
+
+  /* ======================= CONFIGURAÇÕES ======================= */
+  const CAMPOS_CFG = [
+    ['desconto_pct', 'Desconto nos produtos de fabricação própria (%)', 'number'],
+    ['pix_chave', 'Chave Pix (CNPJ, somente números)', 'text'], ['pix_nome', 'Nome no Pix (até 25 letras)', 'text'], ['pix_cidade', 'Cidade no Pix (sem acento)', 'text'],
+    ['cidade_atendida', 'Cidade atendida pela entrega', 'text'], ['uf', 'UF', 'text'],
+    ['whatsapp_loja', 'WhatsApp da loja (55 + DDD + número)', 'text'],
+    ['hora_envio', 'Hora do evento na agenda (0 a 23)', 'number'],
+    ['alertas_min', 'Alertas da agenda, em minutos antes (1020 = véspera às 16h · 120 = no dia às 7h)', 'text'],
+    ['emails_equipe', 'E-mails da equipe (resumo diário às 6h e aviso de nova inscrição), separados por vírgula', 'text'],
+    ['pedido_minimo', 'Pedido mínimo mensal (R$, 0 = sem mínimo)', 'number']
+  ];
+  function vConfig() {
+    if (!admin()) return go('hoje');
+    const c = S.d.config;
+    app().innerHTML = `<h1>Configurações</h1>
+      <form id="fCfg" class="card">${CAMPOS_CFG.map(([k, r, t]) => `<label>${r}</label><input name="${k}" type="${t}" ${t === 'number' ? 'step="any" min="0"' : ''} value="${esc(c[k] || '')}">`).join('')}
+        <p class="emb-meta" style="margin-top:10px">Mudar os alertas ou a hora vale para os próximos envios criados. Para refazer a agenda de envios já criados, apague os eventos e use "Sincronizar agenda" na tela Hoje.</p>
+        <button class="btn verde" type="submit">Salvar configurações</button></form>`;
+    $('#fCfg').onsubmit = async ev => {
+      ev.preventDefault();
+      const bt = $('button[type=submit]', ev.target); bt.disabled = true;
+      const d = {}; new FormData(ev.target).forEach((v, k) => { d[k] = v; });
+      try { const r = await api('salvarConfig', { config: d }); S.d.config = r.config; aviso('Configurações salvas.'); bt.disabled = false; }
+      catch (er) { bt.disabled = false; aviso(er.message, true); }
+    };
+  }
+
+  /* ======================= USUÁRIOS (admin) ======================= */
+  async function vUsuarios() {
+    if (!admin()) return go('hoje');
+    app().innerHTML = '<p class="carregando">Carregando…</p>';
+    let r;
+    try { r = await api('usuarios'); } catch (e) { aviso(e.message, true); return go('hoje'); }
+    app().innerHTML = `<h1>Usuários</h1>
+      <div class="rolavel"><table class="tab"><thead><tr><th>Login</th><th>Nome</th><th>Perfil</th><th>Situação</th><th></th></tr></thead><tbody>
+      ${r.usuarios.map(u => `<tr><td>${esc(u.login)}</td><td>${esc(u.nome)}</td><td>${esc(u.perfil)}</td>
+        <td>${u.ativo === 'SIM' ? 'Ativo' : 'Inativo'}${u.trocar_senha === 'SIM' ? ' · trocar senha' : ''}</td>
+        <td class="linha-btn">
+          <button class="btn claro peq" data-act="u-perfil" data-l="${esc(u.login)}" data-n="${esc(u.nome)}" data-p="${esc(u.perfil)}" data-a="${esc(u.ativo)}">${u.perfil === 'admin' ? 'Tornar consulta' : 'Tornar admin'}</button>
+          <button class="btn claro peq" data-act="u-ativo" data-l="${esc(u.login)}" data-n="${esc(u.nome)}" data-p="${esc(u.perfil)}" data-a="${esc(u.ativo)}">${u.ativo === 'SIM' ? 'Desativar' : 'Reativar'}</button>
+          <button class="btn claro peq" data-act="u-senha" data-l="${esc(u.login)}">Redefinir senha</button></td></tr>`).join('')}
+      </tbody></table></div>
+      <h2>Novo usuário</h2>
+      <form id="fUsr" class="card" style="max-width:520px">
+        <label>Login (sem espaços)</label><input id="ul" required pattern="[a-zA-Z0-9._-]{3,30}" autocapitalize="none">
+        <label>Nome</label><input id="un" required maxlength="80">
+        <label>Perfil</label><select id="up"><option value="consulta">consulta (só visualiza)</option><option value="admin">admin (edita tudo)</option></select>
+        <label>Senha provisória (mín. 6; será trocada no 1º acesso)</label><input id="us" type="text" required minlength="6" autocomplete="off">
+        <button class="btn verde" type="submit">Criar usuário</button></form>`;
+    $('#fUsr').onsubmit = async ev => {
+      ev.preventDefault();
+      try { await api('salvarUsuario', { login: $('#ul').value, nome: $('#un').value, perfil: $('#up').value, senha: $('#us').value, ativo: 'SIM' }); aviso('Usuário criado.'); vUsuarios(); }
+      catch (er) { aviso(er.message, true); }
+    };
+  }
+
+  /* ======================= EVENTOS (delegação) ======================= */
+  function lerData(txt) {
+    txt = String(txt || '').trim();
+    let m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(txt); if (m) return txt;
+    m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(txt); if (m) return m[3] + '-' + p2(m[2]) + '-' + p2(m[1]);
+    return '';
+  }
+  const refresh = () => go(S.view === 'assinante' || S.view === 'produto' ? 'hoje' : S.view);
+
+  document.addEventListener('click', async ev => {
+    const el = ev.target.closest('[data-act]'); if (!el) return;
+    const d = el.dataset;
+    try {
+      switch (d.act) {
+        case 'sair': return sair(false);
+        case 'go': return go(d.v);
+        case 'kpi': S.f.envios = { q: '', status: '', mes: '', esp: d.k }; return go('envios');
+        case 'limpa-esp': S.f.envios.esp = ''; S.f.envios.mes = mesDe(hoje()); return go('envios');
+        case 'novos': S.f.ass = { q: '', status: 'Novo' }; return go('assinantes');
+        case 'resumo': { const r = await api('resumo', { data: d.d }); S.resumo = r.resumo; return pintaResumo(); }
+        case 'cp-resumo': try { await navigator.clipboard.writeText(S.resumo); return void aviso('Resumo copiado.'); } catch (e) { $('#txtResumo').select(); return void aviso('Selecione e copie o texto.', true); }
+        case 'zap-resumo': return void window.open('https://wa.me/?text=' + encodeURIComponent(S.resumo), '_blank', 'noopener');
+        case 'sync': el.disabled = true; try { aplica(await api('sincronizar')); aviso('Agenda e envios sincronizados.'); } finally { el.disabled = false; } return go('hoje');
+        case 'pago': aplica(await api('statusEnvio', { id: d.id, pago: d.p })); aviso(d.p === 'SIM' ? 'Pix marcado como pago.' : 'Pix marcado como pendente.'); return refresh();
+        case 'mover': {
+          const n = lerData(prompt('Nova data do envio (DD/MM/AAAA):', fmtData(d.d)));
+          if (!n) return;
+          aplica(await api('moverEnvio', { id: d.id, data: n })); aviso('Data alterada.'); return refresh();
+        }
+        case 'novo-ass': return go('assinante');
+        case 'ed-ass': return go('assinante', d.id);
+        case 'st-ass': {
+          const msg = { Cancelado: 'Cancelar esta assinatura? Os envios futuros em aberto serão pulados.', Pausado: 'Pausar esta assinatura? Os envios futuros em aberto serão pulados.', Ativo: 'Ativar esta assinatura e criar os envios na agenda?' }[d.s];
+          if (!confirm(msg)) return;
+          aplica(await api('statusAssinante', { id: d.id, status: d.s })); aviso('Situação atualizada.'); return refresh();
+        }
+        case 'novo-prod': return go('produto');
+        case 'ed-prod': return go('produto', d.c);
+        case 'u-perfil': await api('salvarUsuario', { login: d.l, nome: d.n, perfil: d.p === 'admin' ? 'consulta' : 'admin', ativo: d.a }); return vUsuarios();
+        case 'u-ativo': await api('salvarUsuario', { login: d.l, nome: d.n, perfil: d.p, ativo: d.a === 'SIM' ? 'NAO' : 'SIM' }); return vUsuarios();
+        case 'u-senha': {
+          const nova = prompt('Nova senha provisória para ' + d.l + ' (mín. 6 caracteres):');
+          if (!nova) return;
+          await api('redefinirSenha', { login: d.l, nova }); return void aviso('Senha redefinida. O usuário deverá trocá-la no próximo acesso.');
+        }
+      }
+    } catch (e) { aviso(e.message, true); }
+  });
+
+  document.addEventListener('change', async ev => {
+    const el = ev.target.closest('[data-ch="envst"]'); if (!el) return;
+    try { aplica(await api('statusEnvio', { id: el.dataset.id, status: el.value })); aviso('Situação do envio atualizada.'); refresh(); }
+    catch (e) { aviso(e.message, true); refresh(); }
+  });
+
+  /* ======================= INÍCIO ======================= */
+  (async function boot() {
+    S.token = ler('mx_tok_ass');
+    if (!S.token) return telaLogin();
+    try {
+      const r = await api('me');
+      S.user = r.usuario; S.K = r.constantes;
+      iniciarApp();
+    } catch (e) { S.token = null; guardar('mx_tok_ass', null); telaLogin(); }
+  })();
+})();
