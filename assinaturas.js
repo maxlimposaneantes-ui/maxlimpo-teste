@@ -28,7 +28,17 @@
   const nomeMes = m => { const [a, n] = m.split('-'); return ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'][Number(n) - 1] + '/' + a; };
   const pct = () => Number(String((S.d && S.d.config.desconto_pct) || 0).replace(',', '.')) || 0;
   const round2 = n => Math.round(n * 100) / 100;
-  const unitDesc = p => p.propria === 'SIM' ? round2(Number(p.preco) * (1 - pct() / 100)) : Number(p.preco);
+  const minimo = () => Number(String((S.d && S.d.config.valor_minimo) || 0).replace(',', '.')) || 0;
+  /* mesma regra do servidor: 10% em tudo quando o total em produtos atinge o mínimo */
+  function totaisDe(lista) {
+    const prod = c => S.d.produtos.find(p => String(p.cod) === String(c));
+    let bruto = 0, total = 0;
+    lista.forEach(i => { const p = prod(i.cod); if (p) bruto += Number(p.preco) * i.qtd; });
+    const f = round2(bruto) >= minimo() ? 1 - pct() / 100 : 1;
+    lista.forEach(i => { const p = prod(i.cod); if (p) total += round2(Number(p.preco) * f) * i.qtd; });
+    return { bruto: round2(bruto), total: round2(total) };
+  }
+  const avisoMin = t => t.bruto < minimo() ? `<p style="text-align:right;color:var(--erro)"><b>Faltam ${brl(minimo() - t.bruto)} para o mínimo de ${brl(minimo())}.</b></p>` : '';
 
   let tAviso;
   function aviso(msg, erro) {
@@ -229,11 +239,14 @@
   }
 
   /* ======================= ASSINANTES ======================= */
+  const rotSt = s => s === 'Novo' ? 'Em análise' : s;
   const corSt = { Novo: 'env-st-1', Ativo: 'env-st-4', Pausado: 'env-st-5', Cancelado: 'env-st-0' };
 
   function cardAssinante(a) {
     return `<article class="env-card">
-      <div class="emb-topo"><b>${esc(a.nome)} <small style="color:var(--suave)">${esc(a.id)}</small></b><span class="badge ${corSt[a.status] || ''}">${esc(a.status)}</span></div>
+      <div class="emb-topo"><b>${esc(a.nome)} <small style="color:var(--suave)">${esc(a.id)}</small></b><span class="badge ${corSt[a.status] || ''}">${esc(rotSt(a.status))}</span></div>
+      ${a.fidelidade_ate ? `<div class="emb-meta">Fidelidade até ${fmtData(a.fidelidade_ate)}</div>` : ''}${a.bruto < minimo() && a.status !== 'Cancelado' ? `<div class="emb-meta" style="color:var(--erro)">Abaixo do mínimo de ${brl(minimo())} em produtos</div>` : ''}
+      ${a.wa_aprovada ? `<p><a class="btn zap peq" style="text-decoration:none" href="${esc(a.wa_aprovada)}" target="_blank" rel="noopener">Avisar aprovação</a></p>` : ''}${a.wa_recusa && admin() ? `<p><a class="btn claro peq" style="text-decoration:none" href="${esc(a.wa_recusa)}" target="_blank" rel="noopener">Mensagem de recusa</a></p>` : ''}
       <div class="emb-meta">${esc(fmtTel(a.telefone))} · dia ${esc(a.dia_envio)} · ${esc(a.bairro)} · <b>${brl(a.total)}/mês</b></div>
       <div class="emb-meta">${esc(a.endereco)}, ${esc(a.numero)}${a.complemento ? ' (' + esc(a.complemento) + ')' : ''}${a.referencia ? ' · Ref.: ' + esc(a.referencia) : ''}</div>
       <ul class="env-itens">${a.linhas.map(l => `<li>${l.qtd}x ${esc(l.nome)}${l.volume ? ' ' + esc(l.volume) : ''}</li>`).join('')}</ul>
@@ -241,10 +254,10 @@
       <div class="env-acoes">
         <a class="btn zap peq" style="text-decoration:none" href="https://wa.me/55${esc(a.telefone)}" target="_blank" rel="noopener">WhatsApp</a>
         ${admin() ? `<button class="btn claro peq" data-act="ed-ass" data-id="${esc(a.id)}">Editar</button>
-          ${a.status !== 'Ativo' && a.status !== 'Cancelado' ? `<button class="btn verde peq" data-act="st-ass" data-id="${esc(a.id)}" data-s="Ativo">${a.status === 'Novo' ? 'Ativar assinatura' : 'Reativar'}</button>` : ''}
+          ${a.status !== 'Ativo' && a.status !== 'Cancelado' ? `<button class="btn verde peq" data-act="st-ass" data-id="${esc(a.id)}" data-s="Ativo">${a.status === 'Novo' ? 'Aprovar assinatura' : 'Reativar'}</button>` : ''}
           ${a.status === 'Cancelado' ? `<button class="btn claro peq" data-act="st-ass" data-id="${esc(a.id)}" data-s="Ativo">Reativar</button>` : ''}
           ${a.status === 'Ativo' ? `<button class="btn claro peq" data-act="st-ass" data-id="${esc(a.id)}" data-s="Pausado">Pausar</button>` : ''}
-          ${a.status !== 'Cancelado' ? `<button class="btn perigo peq" data-act="st-ass" data-id="${esc(a.id)}" data-s="Cancelado">Cancelar</button>` : ''}` : ''}
+          ${a.status !== 'Cancelado' ? `<button class="btn perigo peq" data-act="st-ass" data-id="${esc(a.id)}" data-s="Cancelado">${a.status === 'Novo' ? 'Recusar' : 'Cancelar'}</button>` : ''}` : ''}
       </div></article>`;
   }
 
@@ -295,11 +308,11 @@
       <div class="linha-btn"><button class="btn verde" type="submit">Salvar</button></div></form>`;
     const prod = cod => S.d.produtos.find(p => String(p.cod) === String(cod));
     const pintaEsc = () => {
-      let tot = 0;
-      const l = F.lista.map(i => { const p = prod(i.cod); if (!p) return ''; tot += unitDesc(p) * i.qtd; return `<div class="prod sel"><div class="nm"><b>${esc(p.nome)}${p.volume ? ' ' + esc(p.volume) : ''}${p.propria === 'SIM' ? `<span class="selo">-${pct()}%</span>` : ''}</b><small>${brl(unitDesc(p))} cada</small></div>
+      const tt = totaisDe(F.lista);
+      const l = F.lista.map(i => { const p = prod(i.cod); if (!p) return ''; return `<div class="prod sel"><div class="nm"><b>${esc(p.nome)}${p.volume ? ' ' + esc(p.volume) : ''}</b><small>${brl(p.preco)} cada</small></div>
         <div class="qtd"><button type="button" data-q="-1" data-c="${esc(i.cod)}">−</button><output>${i.qtd}</output><button type="button" data-q="1" data-c="${esc(i.cod)}">+</button></div>
         <button type="button" class="btn perigo peq" style="margin:0" data-q="x" data-c="${esc(i.cod)}">Remover</button></div>`; }).join('');
-      $('#pesc').innerHTML = (l || '<p class="vazio">Nenhum produto escolhido.</p>') + (F.lista.length ? `<p style="text-align:right"><b>Total mensal: ${brl(tot)}</b></p>` : '');
+      $('#pesc').innerHTML = (l || '<p class="vazio">Nenhum produto escolhido.</p>') + (F.lista.length ? `<p style="text-align:right"><b>Total mensal: ${brl(tt.total)}</b>${tt.bruto > tt.total ? ` <small>(desconto de ${brl(tt.bruto - tt.total)})</small>` : ''}</p>` + avisoMin(tt) : '');
     };
     $('#pesc').onclick = ev => {
       const b = ev.target.closest('button[data-q]'); if (!b) return;
@@ -312,7 +325,7 @@
       if (q.length < 2) { box.hidden = true; return; }
       const l = S.d.produtos.filter(p => p.ativo === 'SIM' && semAcento(p.nome + ' ' + p.volume + ' ' + p.categoria).indexOf(q) >= 0).slice(0, 12);
       box.hidden = false;
-      box.innerHTML = l.length ? l.map(p => `<div class="prod"><div class="nm"><b>${esc(p.nome)}${p.volume ? ' ' + esc(p.volume) : ''}</b><small>${esc(p.categoria)}</small></div><div class="preco"><b>${brl(unitDesc(p))}</b></div><button type="button" class="btn claro peq" style="margin:0" data-add="${esc(p.cod)}">Adicionar</button></div>`).join('') : '<p class="vazio">Nada encontrado.</p>';
+      box.innerHTML = l.length ? l.map(p => `<div class="prod"><div class="nm"><b>${esc(p.nome)}${p.volume ? ' ' + esc(p.volume) : ''}</b><small>${esc(p.categoria)}</small></div><div class="preco"><b>${brl(p.preco)}</b></div><button type="button" class="btn claro peq" style="margin:0" data-add="${esc(p.cod)}">Adicionar</button></div>`).join('') : '<p class="vazio">Nada encontrado.</p>';
     };
     $('#pres').onclick = ev => {
       const b = ev.target.closest('button[data-add]'); if (!b) return;
@@ -371,9 +384,9 @@
       </div>`;
 
     const pintaTot = () => {
-      let bruto = 0, sub = 0;
-      const linhas = F.lista.map(i => { const p = prod(i.cod); if (!p) return ''; bruto += Number(p.preco) * i.qtd; sub += unitDesc(p) * i.qtd;
-        return `<div class="prod sel"><div class="nm"><b>${esc(p.nome)}${p.volume ? ' ' + esc(p.volume) : ''}${p.propria === 'SIM' ? `<span class="selo">-${pct()}%</span>` : ''}</b><small>${brl(unitDesc(p))} cada</small></div>
+      const { bruto, total: sub } = totaisDe(F.lista);
+      const linhas = F.lista.map(i => { const p = prod(i.cod); if (!p) return '';
+        return `<div class="prod sel"><div class="nm"><b>${esc(p.nome)}${p.volume ? ' ' + esc(p.volume) : ''}</b><small>${brl(p.preco)} cada</small></div>
         <div class="qtd"><button type="button" data-q="-1" data-c="${esc(i.cod)}">−</button><output>${i.qtd}</output><button type="button" data-q="1" data-c="${esc(i.cod)}">+</button></div>
         <button type="button" class="btn perigo peq" style="margin:0" data-q="x" data-c="${esc(i.cod)}">Remover</button></div>`; }).join('');
       $('#pesc').innerHTML = linhas || '<p class="vazio">Nenhum produto. Adicione ao menos um.</p>';
@@ -381,7 +394,7 @@
       $('#tot').innerHTML = `<table class="resumo"><tbody><tr><td>Produtos (já com desconto)</td><td>${brl(sub)}</td></tr>
         ${bruto > sub ? `<tr><td>Desconto de assinante incluído</td><td>${brl(bruto - sub)}</td></tr>` : ''}
         <tr><td>Taxa de entrega</td><td>${brl(taxa)}</td></tr>
-        <tr class="tot"><td>Total do Pix</td><td>${brl(sub + taxa)}</td></tr></tbody></table>`;
+        <tr class="tot"><td>Total do Pix</td><td>${brl(sub + taxa)}</td></tr></tbody></table>` + avisoMin({ bruto });
     };
     $('#taxa').oninput = pintaTot;
     $('#usaTaxa').onclick = () => { $('#taxa').value = e.taxa_bairro; pintaTot(); };
@@ -396,7 +409,7 @@
       if (q.length < 2) { box.hidden = true; return; }
       const l = S.d.produtos.filter(p => p.ativo === 'SIM' && semAcento(p.nome + ' ' + p.volume + ' ' + p.categoria).indexOf(q) >= 0).slice(0, 12);
       box.hidden = false;
-      box.innerHTML = l.length ? l.map(p => `<div class="prod"><div class="nm"><b>${esc(p.nome)}${p.volume ? ' ' + esc(p.volume) : ''}</b><small>${esc(p.categoria)}</small></div><div class="preco"><b>${brl(unitDesc(p))}</b></div><button type="button" class="btn claro peq" style="margin:0" data-add="${esc(p.cod)}">Adicionar</button></div>`).join('') : '<p class="vazio">Nada encontrado.</p>';
+      box.innerHTML = l.length ? l.map(p => `<div class="prod"><div class="nm"><b>${esc(p.nome)}${p.volume ? ' ' + esc(p.volume) : ''}</b><small>${esc(p.categoria)}</small></div><div class="preco"><b>${brl(p.preco)}</b></div><button type="button" class="btn claro peq" style="margin:0" data-add="${esc(p.cod)}">Adicionar</button></div>`).join('') : '<p class="vazio">Nada encontrado.</p>';
     };
     $('#pres').onclick = ev => {
       const b = ev.target.closest('button[data-add]'); if (!b) return;
@@ -458,7 +471,7 @@
     const itens = (e.linhas || []).map(l => {
       const p = S.d.produtos.find(x => String(x.cod) === String(l.cod));
       const unit = Number(l.unit_desc), sb = round2(unit * l.qtd);
-      sub += sb; nIt += l.qtd; bruto += (p && l.propria === 'SIM' ? Number(p.preco) : unit) * l.qtd;
+      sub += sb; nIt += l.qtd; bruto += Math.max(unit, p ? Number(p.preco) : unit) * l.qtd;
       return `<div class="it"><div>${esc(l.nome)}${l.volume ? ' ' + esc(l.volume) : ''}</div><div class="r"><span>${l.qtd} x ${cx(unit)}</span><span>${cx(sb)}</span></div></div>`;
     }).join('');
     const desc = round2(bruto - sub), pago = e.pago === 'SIM';
@@ -511,7 +524,7 @@ ${e.observacoes ? `<div>Obs.: ${esc(cortaNome(e.observacoes, 120))}</div>` : ''}
   function vProdutos() {
     const F = S.f.prod = S.f.prod || { q: '', tipo: '' };
     app().innerHTML = `<h1>Produtos da assinatura</h1>
-      <p class="emb-meta">Carga inicial: tabela de preços de 12/10/2026. Fabricação própria recebe ${pct()}% de desconto. Produtos inativos não aparecem no formulário do site.</p>
+      <p class="emb-meta">Carga inicial: tabela de preços de 12/10/2026. O desconto de ${pct()}% vale para todos os produtos em pedidos a partir de ${brl(minimo())}. Produtos inativos não aparecem no formulário do site.</p>
       <div class="card"><div class="filtros">
         <div><label>Buscar (nome, código, categoria)</label><input id="pq" value="${esc(F.q)}"></div>
         <div><label>Tipo</label><select id="pt"><option value="">Todos</option><option value="SIM" ${F.tipo === 'SIM' ? 'selected' : ''}>Fabricação própria</option><option value="NAO" ${F.tipo === 'NAO' ? 'selected' : ''}>Revenda</option><option value="INATIVO" ${F.tipo === 'INATIVO' ? 'selected' : ''}>Inativos</option></select></div>
@@ -523,7 +536,7 @@ ${e.observacoes ? `<div>Obs.: ${esc(cortaNome(e.observacoes, 120))}</div>` : ''}
       const l = S.d.produtos.filter(p => (!F.tipo || (F.tipo === 'INATIVO' ? p.ativo !== 'SIM' : p.propria === F.tipo)) &&
         (!q || semAcento([p.cod, p.nome, p.volume, p.categoria].join(' ')).indexOf(q) >= 0)).slice(0, 300);
       $('#res').innerHTML = l.length ? l.map(p => `<tr><td>${esc(p.cod)}</td><td>${esc(p.nome)}${p.volume ? ' ' + esc(p.volume) : ''}${p.ativo !== 'SIM' ? ' <span class="chip vermelho">inativo</span>' : ''}</td><td>${esc(p.categoria)}</td>
-        <td>${brl(p.preco)}${p.propria === 'SIM' ? `<br><small>assinante: ${brl(unitDesc(p))}</small>` : ''}</td><td>${p.propria === 'SIM' ? 'Própria' : 'Revenda'}</td>
+        <td>${brl(p.preco)}<br><small>assinante: ${brl(round2(Number(p.preco) * (1 - pct() / 100)))}</small></td><td>${p.propria === 'SIM' ? 'Própria' : 'Revenda'}</td>
         <td>${admin() ? `<button class="btn claro peq" data-act="ed-prod" data-c="${esc(p.cod)}">Editar</button>` : ''}</td></tr>`).join('') : '<tr><td colspan="6" class="vazio">Nenhum produto.</td></tr>';
     };
     $('#pq').oninput = ev => { F.q = ev.target.value; pinta(); };
@@ -543,7 +556,7 @@ ${e.observacoes ? `<div>Obs.: ${esc(cortaNome(e.observacoes, 120))}</div>` : ''}
         <div><label>Categoria</label><input name="categoria" value="${esc(p.categoria || '')}" maxlength="60"></div>
         <div><label>Volume (ex.: 5 L)</label><input name="volume" value="${esc(p.volume || '')}" maxlength="20"></div>
         <div><label>Preço (R$) *</label><input name="preco" type="number" step="0.01" min="0.01" value="${esc(p.preco || '')}" required></div>
-        <div><label>Tipo</label>${sel('propria', ['SIM', 'Fabricação própria (recebe desconto)'], ['NAO', 'Revenda (sem desconto)'])}</div>
+        <div><label>Tipo</label>${sel('propria', ['SIM', 'Fabricação própria'], ['NAO', 'Revenda'])}</div>
         <div><label>Aparece no site?</label>${sel('ativo', ['SIM', 'Sim, ativo'], ['NAO', 'Não, inativo'])}</div>
       </div><div class="linha-btn"><button class="btn verde" type="submit">Salvar</button></div></form>`;
     $('#fProd').onsubmit = async ev => {
@@ -558,14 +571,15 @@ ${e.observacoes ? `<div>Obs.: ${esc(cortaNome(e.observacoes, 120))}</div>` : ''}
 
   /* ======================= CONFIGURAÇÕES ======================= */
   const CAMPOS_CFG = [
-    ['desconto_pct', 'Desconto nos produtos de fabricação própria (%)', 'number'],
+    ['desconto_pct', 'Desconto em todos os produtos para pedidos a partir do mínimo (%)', 'number'],
     ['pix_chave', 'Chave Pix (CNPJ, somente números)', 'text'], ['pix_nome', 'Nome no Pix (até 25 letras)', 'text'], ['pix_cidade', 'Cidade no Pix (sem acento)', 'text'],
     ['cidade_atendida', 'Cidade atendida pela entrega', 'text'], ['uf', 'UF', 'text'],
     ['whatsapp_loja', 'WhatsApp da loja (55 + DDD + número)', 'text'],
     ['hora_envio', 'Hora do evento na agenda (0 a 23)', 'number'],
     ['alertas_min', 'Alertas da agenda, em minutos antes (1020 = véspera às 16h · 120 = no dia às 7h)', 'text'],
     ['emails_equipe', 'E-mails da equipe (resumo diário às 6h e aviso de nova inscrição), separados por vírgula', 'text'],
-    ['pedido_minimo', 'Pedido mínimo mensal (R$, 0 = sem mínimo)', 'number'],
+    ['valor_minimo', 'Pedido mensal mínimo em produtos (R$, antes do desconto)', 'number'],
+    ['fidelidade_meses', 'Fidelidade (meses)', 'number'],
     ['taxa_entrega', 'Taxa de entrega para bairro que NÃO está na tabela abaixo (R$)', 'number'],
     ['taxas_bairro', 'Taxa de entrega por bairro — uma linha por bairro, no formato: Centro = 8,00 (valor cobrado pelo parceiro)', 'area']
   ];
@@ -651,8 +665,10 @@ ${e.observacoes ? `<div>Obs.: ${esc(cortaNome(e.observacoes, 120))}</div>` : ''}
         case 'novo-ass': return go('assinante');
         case 'ed-ass': return go('assinante', d.id);
         case 'st-ass': {
-          const msg = { Cancelado: 'Cancelar esta assinatura? Os envios futuros em aberto serão pulados.', Pausado: 'Pausar esta assinatura? Os envios futuros em aberto serão pulados.', Ativo: 'Ativar esta assinatura e criar os envios na agenda?' }[d.s];
-          if (!confirm(msg)) return;
+          const msg = { Cancelado: 'Cancelar esta assinatura? Os envios futuros em aberto serão pulados.', Pausado: 'Pausar esta assinatura? Os envios futuros em aberto serão pulados.', Ativo: 'Aprovar/ativar esta assinatura? Confira antes a logística e o estoque. Os envios serão criados na agenda.' }[d.s];
+          const as = S.d.assinantes.find(x => x.id === d.id) || {};
+          const fid = d.s !== 'Ativo' && as.fidelidade_ate && as.fidelidade_ate > hoje() ? '\n\nATENÇÃO: o cliente está em fidelidade até ' + fmtData(as.fidelidade_ate) + '.' : '';
+          if (!confirm(msg + fid)) return;
           aplica(await api('statusAssinante', { id: d.id, status: d.s })); aviso('Situação atualizada.'); return refresh();
         }
         case 'novo-prod': return go('produto');
