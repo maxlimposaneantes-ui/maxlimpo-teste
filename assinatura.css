@@ -50,6 +50,7 @@ table.resumo tr.tot td{font-weight:800;color:var(--azul-esc);border-bottom:0}
 .env-acoes select{width:auto;padding:6px 10px;font-size:.82rem;border-radius:999px}
 .btn.zap{background:linear-gradient(135deg,#3fc380,#1e9e5a)}
 .sel-prod{display:grid;gap:6px;max-height:300px;overflow:auto;border:2px solid var(--borda);border-radius:14px;padding:8px;background:#fafcfe}
+.sel-prod[hidden]{display:none}
 textarea.resumo-txt{min-height:240px;font-family:ui-monospace,Consolas,monospace;font-size:.8rem}
 @media(min-width:700px){.hero{padding:26px}.barra{margin:14px 0 0;border-radius:16px;border:2px solid var(--azul-claro)}}
 .env-valor{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:4px 0}

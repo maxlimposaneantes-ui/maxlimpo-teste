@@ -100,6 +100,7 @@
           <li>Pagamento por <b>Pix</b>, sem cartão e sem taxa de adesão</li>
         </ul>
       </section>
+      <p style="text-align:center;margin-bottom:6px"><a href="cliente.html">Já é assinante? Veja seus pedidos</a></p>
 
       <form id="fAss" novalidate>
         <h2 class="passo"><span>1</span>Escolha os produtos</h2>
@@ -111,6 +112,7 @@
         <div class="card">
           <label for="nome">Nome completo</label><input id="nome" autocomplete="name" maxlength="80" required>
           <label for="tel">Telefone / WhatsApp (com DDD)</label><input id="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="(65) 99999-9999" maxlength="20" required>
+          <label for="email">E-mail (para acessar seus pedidos e recuperar a senha)</label><input id="email" type="email" autocomplete="email" autocapitalize="none" maxlength="120" required>
           <div class="grid2">
             <div><label for="rua">Rua / avenida</label><input id="rua" autocomplete="address-line1" maxlength="120" required></div>
             <div><label for="num">Número</label><input id="num" maxlength="15" required></div>
@@ -125,7 +127,7 @@
           <div class="isca" aria-hidden="true"><label>Não preencha<input id="site" tabindex="-1" autocomplete="off"></label></div>
           <label class="chk"><input id="fid" type="checkbox"><span>Concordo com a <b>fidelidade de ${meses()} meses</b> e com o pedido mensal mínimo de ${brl(minimo())}.</span></label>
           <label class="chk"><input id="lgpd" type="checkbox">
-            <span>Concordo que a MAXLIMPO use meu nome, telefone e endereço apenas para entregar e atender minha assinatura, e entre em contato pelo WhatsApp (LGPD).</span></label>
+            <span>Concordo que a MAXLIMPO use meu nome, telefone, e-mail e endereço apenas para entregar e atender minha assinatura, e entre em contato pelo WhatsApp (LGPD).</span></label>
         </div>
 
         <div class="barra">
@@ -197,6 +199,7 @@
     const falta = !itens.length ? 'Escolha pelo menos um produto.' :
       !v('#nome') || v('#nome').indexOf(' ') < 0 ? 'Informe seu nome completo.' :
       v('#tel').replace(/\D/g, '').length < 10 ? 'Informe o telefone com DDD.' :
+      !/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(v('#email')) ? 'Informe um e-mail válido.' :
       (!v('#rua') || !v('#num') || !v('#bairro')) ? 'Informe rua, número e bairro.' :
       !v('#dia') ? 'Escolha o dia do mês para receber.' :
       !$('#fid').checked ? 'Marque a concordância com a fidelidade para continuar.' :
@@ -207,7 +210,7 @@
     const b = $('button[type=submit]'); b.disabled = true; b.textContent = 'Enviando…';
     try {
       const r = await api('inscrever', {
-        nome: v('#nome'), telefone: v('#tel'), endereco: v('#rua'), numero: v('#num'), bairro: v('#bairro'),
+        nome: v('#nome'), telefone: v('#tel'), email: v('#email'), endereco: v('#rua'), numero: v('#num'), bairro: v('#bairro'),
         complemento: v('#comp'), referencia: v('#ref'), dia_envio: Number(v('#dia')), itens: itens,
         aceite: true, aceite_fidelidade: $('#fid').checked, site: v('#site')
       });

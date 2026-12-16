@@ -76,6 +76,7 @@
         <label for="sn">Senha</label><input id="sn" name="password" type="password" autocomplete="current-password" required>
         <button class="btn" style="width:100%" type="submit">Entrar</button>
       </form>
+      <p style="text-align:center;margin-top:10px"><button type="button" class="btn claro peq" data-act="esqueci">Esqueci a senha</button></p>
       <p style="text-align:center;margin-top:14px"><a href="index.html" style="color:var(--suave);font-size:.85rem">← Voltar ao site</a></p></div>`;
     $('#fLogin').onsubmit = async ev => {
       ev.preventDefault();
@@ -85,6 +86,32 @@
         S.token = r.token; S.user = r.usuario; S.K = r.constantes; guardar('mx_tok_ass', r.token);
         iniciarApp();
       } catch (e) { b.disabled = false; b.textContent = 'Entrar'; aviso(e.message, true); }
+    };
+  }
+
+  /* recuperação por código enviado ao e-mail cadastrado no usuário */
+  function telaRecuperar() {
+    app().innerHTML = `<div class="card login">
+      <h1 style="text-align:center">Recuperar senha</h1>
+      <form id="fCod"><label for="re">Usuário ou e-mail</label><input id="re" autocapitalize="none" required value="${esc(($('#lg') || {}).value || '')}">
+        <button class="btn" style="width:100%" type="submit">Enviar código por e-mail</button></form>
+      <form id="fNova" hidden>
+        <label for="rc">Código recebido</label><input id="rc" inputmode="numeric" maxlength="6" required>
+        <label for="rn">Nova senha (mín. 6 caracteres)</label><input id="rn" type="password" autocomplete="new-password" minlength="6" required>
+        <button class="btn verde" style="width:100%" type="submit">Salvar nova senha</button></form>
+      <p style="text-align:center;margin-top:14px"><button type="button" class="btn claro peq" data-act="voltar-login">← Voltar</button></p></div>`;
+    $('#fCod').onsubmit = async ev => {
+      ev.preventDefault();
+      const b = $('button', ev.target); b.disabled = true;
+      try { const r = await api('pedirCodigo', { tipo: 'admin', email: $('#re').value }); aviso(r.msg); $('#fNova').hidden = false; $('#rc').focus(); }
+      catch (e) { aviso(e.message, true); }
+      b.disabled = false;
+    };
+    $('#fNova').onsubmit = async ev => {
+      ev.preventDefault();
+      const b = $('button', ev.target); b.disabled = true;
+      try { await api('definirSenha', { tipo: 'admin', email: $('#re').value, codigo: $('#rc').value, nova: $('#rn').value }); telaLogin(); aviso('Senha alterada. Entre com a nova senha.'); }
+      catch (e) { b.disabled = false; aviso(e.message, true); }
     };
   }
 
@@ -111,7 +138,18 @@
           <label>Nova senha (mín. 6 caracteres)</label><input id="sb" type="password" autocomplete="new-password" required minlength="6">
           <label>Repita a nova senha</label><input id="sc" type="password" autocomplete="new-password" required minlength="6">
           <button class="btn verde" type="submit">Salvar senha</button>
-        </form></div>`;
+        </form></div>
+      ${forcada ? '' : `<div class="card" style="max-width:420px"><h2 style="margin-top:0">E-mail para recuperar a senha</h2>
+        <form id="fMail"><label>E-mail</label><input id="me" type="email" autocapitalize="none" maxlength="120" required value="${esc(S.user.email || '')}">
+          <label>Senha atual</label><input id="ms" type="password" autocomplete="current-password" required>
+          <button class="btn verde" type="submit">Salvar e-mail</button></form></div>`}`;
+    if ($('#fMail')) $('#fMail').onsubmit = async ev => {
+      ev.preventDefault();
+      const b = $('button', ev.target); b.disabled = true;
+      try { const r = await api('meuEmail', { email: $('#me').value, atual: $('#ms').value }); S.user = r.usuario; aviso('E-mail salvo.'); $('#ms').value = ''; }
+      catch (e) { aviso(e.message, true); }
+      b.disabled = false;
+    };
     $('#fSenha').onsubmit = async ev => {
       ev.preventDefault();
       if ($('#sb').value !== $('#sc').value) return aviso('As senhas novas não conferem.', true);
@@ -125,7 +163,7 @@
   function renderTopo(travado) {
     const t = $('#topo'); t.hidden = false;
     const itens = travado ? [] : [['hoje', 'Hoje'], ['envios', 'Envios'], ['assinantes', 'Assinantes'], ['produtos', 'Produtos']]
-      .concat(admin() ? [['config', 'Configurações'], ['usuarios', 'Usuários']] : []).concat([['senha', 'Minha senha']]);
+      .concat(admin() ? [['config', 'Configurações'], ['usuarios', 'Usuários']] : []).concat([['senha', 'Minha conta']]);
     const ativa = { assinante: 'assinantes', produto: 'produtos', envio: 'envios' }[S.view] || S.view;
     t.innerHTML = `<div class="topo-in">
       <img src="logo-recortado.webp" alt="MAXLIMPO"><span class="tt">Assinaturas</span>
@@ -152,6 +190,7 @@
       <div class="emb-meta"><b>${fmtData(e.data_prevista)}</b> · ${esc(e.bairro || '')} · ${esc(fmtTel(e.telefone))}</div>
       <div class="env-valor"><span class="vt">${brl(e.total)}</span><span class="vd">produtos ${brl(e.valor)} + entrega ${brl(e.taxa_entrega)}</span>${e.editado === 'SIM' ? '<span class="chip">pedido editado</span>' : ''}${(e.comprovantes || []).length ? `<span class="chip pg-sim">📎 ${e.comprovantes.length} comprovante(s)</span>` : ''}</div>
       <div class="emb-meta">${esc(e.endereco || '')}</div>
+      ${e.alterado_cliente ? `<div class="emb-meta"><span class="chip azul">Alterado pelo cliente em ${fmtDH(e.alterado_cliente)}</span></div>` : ''}
       <ul class="env-itens">${(e.linhas || []).map(l => `<li>${l.qtd}x ${esc(l.nome)}${l.volume ? ' ' + esc(l.volume) : ''}</li>`).join('')}</ul>
       ${e.observacoes ? `<div class="emb-meta">Obs.: ${esc(e.observacoes)}</div>` : ''}
       <div class="env-acoes">
@@ -247,6 +286,7 @@
       <div class="emb-topo"><b>${esc(a.nome)} <small style="color:var(--suave)">${esc(a.id)}</small></b><span class="badge ${corSt[a.status] || ''}">${esc(rotSt(a.status))}</span></div>
       ${a.fidelidade_ate ? `<div class="emb-meta">Fidelidade até ${fmtData(a.fidelidade_ate)}</div>` : ''}${a.bruto < minimo() && a.status !== 'Cancelado' ? `<div class="emb-meta" style="color:var(--erro)">Abaixo do mínimo de ${brl(minimo())} em produtos</div>` : ''}
       ${a.wa_aprovada ? `<p><a class="btn zap peq" style="text-decoration:none" href="${esc(a.wa_aprovada)}" target="_blank" rel="noopener">Avisar aprovação</a></p>` : ''}${a.wa_recusa && admin() ? `<p><a class="btn claro peq" style="text-decoration:none" href="${esc(a.wa_recusa)}" target="_blank" rel="noopener">Mensagem de recusa</a></p>` : ''}
+      <div class="emb-meta">${a.email ? esc(a.email) : '<span style="color:var(--erro)">Sem e-mail: o cliente não consegue acessar o painel</span>'}</div>
       <div class="emb-meta">${esc(fmtTel(a.telefone))} · dia ${esc(a.dia_envio)} · ${esc(a.bairro)} · <b>${brl(a.total)}/mês</b></div>
       <div class="emb-meta">${esc(a.endereco)}, ${esc(a.numero)}${a.complemento ? ' (' + esc(a.complemento) + ')' : ''}${a.referencia ? ' · Ref.: ' + esc(a.referencia) : ''}</div>
       <ul class="env-itens">${a.linhas.map(l => `<li>${l.qtd}x ${esc(l.nome)}${l.volume ? ' ' + esc(l.volume) : ''}</li>`).join('')}</ul>
@@ -295,6 +335,7 @@
       <h1>${id ? 'Editar ' + esc(a.nome) : 'Novo assinante'}</h1>
       <form id="fAss" class="card"><div class="grid2">
         ${campo('nome', 'Nome completo *', 'required maxlength="80"')}${campo('telefone', 'Telefone com DDD *', 'required maxlength="20" inputmode="tel"')}
+        ${campo('email', 'E-mail (acesso ao painel do cliente)', 'type="email" maxlength="120"')}
         ${campo('endereco', 'Rua / avenida *', 'required maxlength="120"')}${campo('numero', 'Número *', 'required maxlength="15"')}
         ${campo('bairro', 'Bairro *', 'required maxlength="60"')}${campo('complemento', 'Complemento', 'maxlength="60"')}
         ${campo('referencia', 'Ponto de referência', 'maxlength="120"')}
@@ -575,6 +616,7 @@ ${e.observacoes ? `<div>Obs.: ${esc(cortaNome(e.observacoes, 120))}</div>` : ''}
     ['pix_chave', 'Chave Pix (CNPJ, somente números)', 'text'], ['pix_nome', 'Nome no Pix (até 25 letras)', 'text'], ['pix_cidade', 'Cidade no Pix (sem acento)', 'text'],
     ['cidade_atendida', 'Cidade atendida pela entrega', 'text'], ['uf', 'UF', 'text'],
     ['whatsapp_loja', 'WhatsApp da loja (55 + DDD + número)', 'text'],
+    ['url_painel_cliente', 'Endereço do painel do cliente (vai na mensagem de aprovação)', 'text'],
     ['hora_envio', 'Hora do evento na agenda (0 a 23)', 'number'],
     ['alertas_min', 'Alertas da agenda, em minutos antes (1020 = véspera às 16h · 120 = no dia às 7h)', 'text'],
     ['emails_equipe', 'E-mails da equipe (resumo diário às 6h e aviso de nova inscrição), separados por vírgula', 'text'],
@@ -606,24 +648,26 @@ ${e.observacoes ? `<div>Obs.: ${esc(cortaNome(e.observacoes, 120))}</div>` : ''}
     let r;
     try { r = await api('usuarios'); } catch (e) { aviso(e.message, true); return go('hoje'); }
     app().innerHTML = `<h1>Usuários</h1>
-      <div class="rolavel"><table class="tab"><thead><tr><th>Login</th><th>Nome</th><th>Perfil</th><th>Situação</th><th></th></tr></thead><tbody>
-      ${r.usuarios.map(u => `<tr><td>${esc(u.login)}</td><td>${esc(u.nome)}</td><td>${esc(u.perfil)}</td>
+      <div class="rolavel"><table class="tab"><thead><tr><th>Login</th><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Situação</th><th></th></tr></thead><tbody>
+      ${r.usuarios.map(u => `<tr><td>${esc(u.login)}</td><td>${esc(u.nome)}</td><td>${esc(u.email) || '—'}</td><td>${esc(u.perfil)}</td>
         <td>${u.ativo === 'SIM' ? 'Ativo' : 'Inativo'}${u.trocar_senha === 'SIM' ? ' · trocar senha' : ''}</td>
         <td class="linha-btn">
           <button class="btn claro peq" data-act="u-perfil" data-l="${esc(u.login)}" data-n="${esc(u.nome)}" data-p="${esc(u.perfil)}" data-a="${esc(u.ativo)}">${u.perfil === 'admin' ? 'Tornar consulta' : 'Tornar admin'}</button>
           <button class="btn claro peq" data-act="u-ativo" data-l="${esc(u.login)}" data-n="${esc(u.nome)}" data-p="${esc(u.perfil)}" data-a="${esc(u.ativo)}">${u.ativo === 'SIM' ? 'Desativar' : 'Reativar'}</button>
+          <button class="btn claro peq" data-act="u-email" data-l="${esc(u.login)}" data-n="${esc(u.nome)}" data-p="${esc(u.perfil)}" data-a="${esc(u.ativo)}" data-e="${esc(u.email)}">E-mail</button>
           <button class="btn claro peq" data-act="u-senha" data-l="${esc(u.login)}">Redefinir senha</button></td></tr>`).join('')}
       </tbody></table></div>
       <h2>Novo usuário</h2>
       <form id="fUsr" class="card" style="max-width:520px">
         <label>Login (sem espaços)</label><input id="ul" required pattern="[a-zA-Z0-9._-]{3,30}" autocapitalize="none">
         <label>Nome</label><input id="un" required maxlength="80">
+        <label>E-mail (para recuperar a senha)</label><input id="ue" type="email" maxlength="120" required autocapitalize="none">
         <label>Perfil</label><select id="up"><option value="consulta">consulta (só visualiza)</option><option value="admin">admin (edita tudo)</option></select>
         <label>Senha provisória (mín. 6; será trocada no 1º acesso)</label><input id="us" type="text" required minlength="6" autocomplete="off">
         <button class="btn verde" type="submit">Criar usuário</button></form>`;
     $('#fUsr').onsubmit = async ev => {
       ev.preventDefault();
-      try { await api('salvarUsuario', { login: $('#ul').value, nome: $('#un').value, perfil: $('#up').value, senha: $('#us').value, ativo: 'SIM' }); aviso('Usuário criado.'); vUsuarios(); }
+      try { await api('salvarUsuario', { login: $('#ul').value, nome: $('#un').value, email: $('#ue').value, perfil: $('#up').value, senha: $('#us').value, ativo: 'SIM' }); aviso('Usuário criado.'); vUsuarios(); }
       catch (er) { aviso(er.message, true); }
     };
   }
@@ -643,6 +687,13 @@ ${e.observacoes ? `<div>Obs.: ${esc(cortaNome(e.observacoes, 120))}</div>` : ''}
     try {
       switch (d.act) {
         case 'sair': return sair(false);
+        case 'esqueci': return telaRecuperar();
+        case 'voltar-login': return telaLogin();
+        case 'u-email': {
+          const email = prompt('E-mail de ' + d.l + ' (para recuperar a senha):', d.e);
+          if (email === null) return;
+          await api('salvarUsuario', { login: d.l, nome: d.n, perfil: d.p, ativo: d.a, email }); return vUsuarios();
+        }
         case 'go': return go(d.v);
         case 'kpi': S.f.envios = { q: '', status: '', mes: '', esp: d.k }; return go('envios');
         case 'limpa-esp': S.f.envios.esp = ''; S.f.envios.mes = mesDe(hoje()); return go('envios');
