@@ -6,7 +6,7 @@
 
   /* ======================= CONFIGURAÇÃO ======================= */
   const CONFIG = {
-    API_URL: 'https://script.google.com/macros/s/AKfycbxso9J2Als7wP1N-1y4Qg-l_bFR5tOfsPNEOnfCbF8kAP6WRG-XEh38ntdE0we1pRFP/exec', // termina em /exec
+    API_URL: 'https://script.google.com/macros/s/AKfycbxso9J2Als7wP1N-1y4Qg-l_bFR5tOfsPNEOnfCbF8kAP6WRG-XEh38ntdE0we1pRFP/exec', // termina em /exec (sistema único)
     WHATSAPP: '556531900277'                               // usado antes do login
   };
 
@@ -27,8 +27,8 @@
     const el = $('#aviso'); el.textContent = msg; el.className = 'on' + (erro ? ' erro' : '');
     clearTimeout(tAviso); tAviso = setTimeout(() => { el.className = ''; }, erro ? 6000 : 4000);
   }
-  const guardar = v => { try { v == null ? sessionStorage.removeItem('mx_tok_cli') : sessionStorage.setItem('mx_tok_cli', v); } catch (e) { /* ignora */ } };
-  const lido = () => { try { return sessionStorage.getItem('mx_tok_cli'); } catch (e) { return null; } };
+  const guardar = v => { try { v == null ? sessionStorage.removeItem('mx_tok') : sessionStorage.setItem('mx_tok', v); } catch (e) { /* ignora */ } };
+  const lido = () => { try { return sessionStorage.getItem('mx_tok'); } catch (e) { return null; } };
 
   async function api(action, dados) {
     if (/COLE_AQUI/.test(CONFIG.API_URL)) throw new Error('Painel ainda não configurado (API_URL).');

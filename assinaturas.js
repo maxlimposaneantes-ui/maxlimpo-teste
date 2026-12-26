@@ -6,7 +6,7 @@
 
   /* ======================= CONFIGURAÇÃO ======================= */
   const CONFIG = {
-    API_URL: 'https://script.google.com/macros/s/AKfycbxso9J2Als7wP1N-1y4Qg-l_bFR5tOfsPNEOnfCbF8kAP6WRG-XEh38ntdE0we1pRFP/exec' // termina em /exec
+    API_URL: 'https://script.google.com/macros/s/AKfycbxso9J2Als7wP1N-1y4Qg-l_bFR5tOfsPNEOnfCbF8kAP6WRG-XEh38ntdE0we1pRFP/exec' // termina em /exec (sistema único: o mesmo em todas as telas)
   };
   const FIM = ['Entregue', 'Pulou o mês'];
 
@@ -51,7 +51,7 @@
   async function api(action, dados) {
     if (/COLE_AQUI/.test(CONFIG.API_URL)) throw new Error('Configure a API_URL no início do assinaturas.js.');
     let r;
-    try { r = await fetch(CONFIG.API_URL, { method: 'POST', body: JSON.stringify(Object.assign({ action, token: S.token }, dados || {})) }); }
+    try { r = await fetch(CONFIG.API_URL, { method: 'POST', body: JSON.stringify(Object.assign({ action, token: S.token, modulo: 'assinatura' }, dados || {})) }); }
     catch (e) { throw new Error('Sem conexão com o servidor.'); }
     let j;
     try { j = await r.json(); } catch (e) { throw new Error('Resposta inválida do servidor.'); }
@@ -76,7 +76,7 @@
   }
 
   function sair(expirou) {
-    if (expirou) { guardar('mx_tok_ass', null); location.replace('entrar.html?expirou=1'); }
+    if (expirou) { guardar('mx_tok', null); location.replace('entrar.html?expirou=1'); }
     else location.href = 'entrar.html?sair=1';
   }
 
@@ -115,7 +115,7 @@
   function renderTopo(travado) {
     const t = $('#topo'); t.hidden = false;
     const itens = travado ? [] : [['hoje', 'Hoje'], ['envios', 'Envios'], ['assinantes', 'Assinantes'], ['produtos', 'Produtos']]
-      .concat(admin() ? [['config', 'Configurações'], ['usuarios', 'Usuários']] : []).concat([['senha', 'Minha conta']]);
+      .concat(admin() ? [['config', 'Configurações']] : []).concat([['senha', 'Minha conta']]);
     const ativa = { assinante: 'assinantes', produto: 'produtos', envio: 'envios' }[S.view] || S.view;
     t.innerHTML = `<div class="topo-in">
       <img src="logo-recortado.webp" alt="MAXLIMPO"><span class="tt">Assinaturas</span>
@@ -128,7 +128,7 @@
 
   function go(view, param) {
     S.view = view; renderTopo(false); window.scrollTo(0, 0);
-    ({ hoje: vHoje, envios: vEnvios, envio: vFormEnvio, assinantes: vAssinantes, assinante: vFormAss, produtos: vProdutos, produto: vFormProd, config: vConfig, usuarios: vUsuarios, senha: () => telaSenha(false) })[view](param);
+    ({ hoje: vHoje, envios: vEnvios, envio: vFormEnvio, assinantes: vAssinantes, assinante: vFormAss, produtos: vProdutos, produto: vFormProd, config: vConfig, senha: () => telaSenha(false) })[view](param);
   }
 
   /* ======================= ENVIOS: CARTÃO ======================= */
@@ -594,37 +594,6 @@ ${e.observacoes ? `<div>Obs.: ${esc(cortaNome(e.observacoes, 120))}</div>` : ''}
     };
   }
 
-  /* ======================= USUÁRIOS (admin) ======================= */
-  async function vUsuarios() {
-    if (!admin()) return go('hoje');
-    app().innerHTML = '<p class="carregando">Carregando…</p>';
-    let r;
-    try { r = await api('usuarios'); } catch (e) { aviso(e.message, true); return go('hoje'); }
-    app().innerHTML = `<h1>Usuários</h1>
-      <div class="rolavel"><table class="tab"><thead><tr><th>Login</th><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Situação</th><th></th></tr></thead><tbody>
-      ${r.usuarios.map(u => `<tr><td>${esc(u.login)}</td><td>${esc(u.nome)}</td><td>${esc(u.email) || '—'}</td><td>${esc(u.perfil)}</td>
-        <td>${u.ativo === 'SIM' ? 'Ativo' : 'Inativo'}${u.trocar_senha === 'SIM' ? ' · trocar senha' : ''}</td>
-        <td class="linha-btn">
-          <button class="btn claro peq" data-act="u-perfil" data-l="${esc(u.login)}" data-n="${esc(u.nome)}" data-p="${esc(u.perfil)}" data-a="${esc(u.ativo)}">${u.perfil === 'admin' ? 'Tornar consulta' : 'Tornar admin'}</button>
-          <button class="btn claro peq" data-act="u-ativo" data-l="${esc(u.login)}" data-n="${esc(u.nome)}" data-p="${esc(u.perfil)}" data-a="${esc(u.ativo)}">${u.ativo === 'SIM' ? 'Desativar' : 'Reativar'}</button>
-          <button class="btn claro peq" data-act="u-email" data-l="${esc(u.login)}" data-n="${esc(u.nome)}" data-p="${esc(u.perfil)}" data-a="${esc(u.ativo)}" data-e="${esc(u.email)}">E-mail</button>
-          <button class="btn claro peq" data-act="u-senha" data-l="${esc(u.login)}">Redefinir senha</button></td></tr>`).join('')}
-      </tbody></table></div>
-      <h2>Novo usuário</h2>
-      <form id="fUsr" class="card" style="max-width:520px">
-        <label>Login (sem espaços)</label><input id="ul" required pattern="[a-zA-Z0-9._-]{3,30}" autocapitalize="none">
-        <label>Nome</label><input id="un" required maxlength="80">
-        <label>E-mail (para recuperar a senha)</label><input id="ue" type="email" maxlength="120" required autocapitalize="none">
-        <label>Perfil</label><select id="up"><option value="consulta">consulta (só visualiza)</option><option value="admin">admin (edita tudo)</option></select>
-        <label>Senha provisória (mín. 6; será trocada no 1º acesso)</label><input id="us" type="text" required minlength="6" autocomplete="off">
-        <button class="btn verde" type="submit">Criar usuário</button></form>`;
-    $('#fUsr').onsubmit = async ev => {
-      ev.preventDefault();
-      try { await api('salvarUsuario', { login: $('#ul').value, nome: $('#un').value, email: $('#ue').value, perfil: $('#up').value, senha: $('#us').value, ativo: 'SIM' }); aviso('Usuário criado.'); vUsuarios(); }
-      catch (er) { aviso(er.message, true); }
-    };
-  }
-
   /* ======================= EVENTOS (delegação) ======================= */
   function lerData(txt) {
     txt = String(txt || '').trim();
@@ -640,11 +609,6 @@ ${e.observacoes ? `<div>Obs.: ${esc(cortaNome(e.observacoes, 120))}</div>` : ''}
     try {
       switch (d.act) {
         case 'sair': return sair(false);
-        case 'u-email': {
-          const email = prompt('E-mail de ' + d.l + ' (para recuperar a senha):', d.e);
-          if (email === null) return;
-          await api('salvarUsuario', { login: d.l, nome: d.n, perfil: d.p, ativo: d.a, email }); return vUsuarios();
-        }
         case 'go': return go(d.v);
         case 'kpi': S.f.envios = { q: '', status: '', mes: '', esp: d.k }; return go('envios');
         case 'limpa-esp': S.f.envios.esp = ''; S.f.envios.mes = mesDe(hoje()); return go('envios');
@@ -675,13 +639,6 @@ ${e.observacoes ? `<div>Obs.: ${esc(cortaNome(e.observacoes, 120))}</div>` : ''}
         }
         case 'novo-prod': return go('produto');
         case 'ed-prod': return go('produto', d.c);
-        case 'u-perfil': await api('salvarUsuario', { login: d.l, nome: d.n, perfil: d.p === 'admin' ? 'consulta' : 'admin', ativo: d.a }); return vUsuarios();
-        case 'u-ativo': await api('salvarUsuario', { login: d.l, nome: d.n, perfil: d.p, ativo: d.a === 'SIM' ? 'NAO' : 'SIM' }); return vUsuarios();
-        case 'u-senha': {
-          const nova = prompt('Nova senha provisória para ' + d.l + ' (mín. 6 caracteres):');
-          if (!nova) return;
-          await api('redefinirSenha', { login: d.l, nova }); return void aviso('Senha redefinida. O usuário deverá trocá-la no próximo acesso.');
-        }
       }
     } catch (e) { aviso(e.message, true); }
   });
@@ -694,12 +651,12 @@ ${e.observacoes ? `<div>Obs.: ${esc(cortaNome(e.observacoes, 120))}</div>` : ''}
 
   /* ======================= INÍCIO ======================= */
   (async function boot() {
-    S.token = ler('mx_tok_ass');
+    S.token = ler('mx_tok');
     if (!S.token) return telaLogin();
     try {
       const r = await api('me');
       S.user = r.usuario; S.K = r.constantes;
       iniciarApp();
-    } catch (e) { S.token = null; guardar('mx_tok_ass', null); telaLogin(); }
+    } catch (e) { telaLogin(); }
   })();
 })();

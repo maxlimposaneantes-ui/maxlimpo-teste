@@ -6,7 +6,7 @@
 
   /* ======================= CONFIGURAÇÃO ======================= */
   const CONFIG = {
-    API_URL: 'https://script.google.com/macros/s/AKfycbxzD4DknjFRQAVcs0ZxGdfZ9eKQN70ngAcHMmt_nFevU94Jw3WC9w_BQ48i2pqobvSaEQ/exec', // termina em /exec
+    API_URL: 'https://script.google.com/macros/s/AKfycbxso9J2Als7wP1N-1y4Qg-l_bFR5tOfsPNEOnfCbF8kAP6WRG-XEh38ntdE0we1pRFP/exec', // termina em /exec (sistema único: o mesmo em todas as telas)
     DIAS_PARADO: 5,          // alerta: sem atualização há X dias
     PERC_FRETE_ALERTA: 15,   // alerta: frete acima de Y% do valor da mercadoria
     MAX_MB: 20,
@@ -58,7 +58,7 @@
     let r;
     try {
       // sem cabeçalho Content-Type => "requisição simples" (sem preflight CORS)
-      r = await fetch(CONFIG.API_URL, { method: 'POST', body: JSON.stringify(Object.assign({ action, token: S.token }, dados || {})) });
+      r = await fetch(CONFIG.API_URL, { method: 'POST', body: JSON.stringify(Object.assign({ action, token: S.token, modulo: 'frete' }, dados || {})) });
     } catch (e) { throw new Error('Sem conexão com o servidor.'); }
     let j;
     try { j = await r.json(); } catch (e) { throw new Error('Resposta inválida do servidor.'); }
@@ -115,7 +115,7 @@
   function renderTopo(travado) {
     const t = $('#topo'); t.hidden = false;
     const itens = travado ? [] : [['painel', 'Painel'], ['lista', 'Embarques'], ['relatorio', 'Relatórios']]
-      .concat(admin() ? [['usuarios', 'Usuários']] : []).concat([['senha', 'Minha senha']]);
+      .concat([['senha', 'Minha senha']]);
     t.innerHTML = `<div class="topo-in">
       <img src="logo-recortado.webp" alt="MAXLIMPO"><span class="tt">Fretes</span>
       <span class="quem">${esc(S.user.nome)} · ${esc(S.user.perfil)}</span>
@@ -127,7 +127,7 @@
 
   function go(view, param) {
     S.view = view; renderTopo(false); window.scrollTo(0, 0);
-    ({ painel: vPainel, lista: vLista, detalhe: vDetalhe, form: vForm, relatorio: vRelatorio, usuarios: vUsuarios, senha: () => telaSenha(false) })[view](param);
+    ({ painel: vPainel, lista: vLista, detalhe: vDetalhe, form: vForm, relatorio: vRelatorio, senha: () => telaSenha(false) })[view](param);
   }
 
   /* ======================= PAINEL ======================= */
@@ -421,37 +421,6 @@
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
 
-  /* ======================= USUÁRIOS (admin) ======================= */
-  async function vUsuarios() {
-    if (!admin()) return go('painel');
-    app().innerHTML = '<p class="carregando">Carregando…</p>';
-    let r;
-    try { r = await api('usuarios'); } catch (e) { aviso(e.message, true); return go('painel'); }
-    app().innerHTML = `<h1>Usuários</h1>
-      <div class="rolavel"><table class="tab"><thead><tr><th>Login</th><th>Nome</th><th>Perfil</th><th>Situação</th><th></th></tr></thead><tbody>
-      ${r.usuarios.map(u => `<tr><td>${esc(u.login)}</td><td>${esc(u.nome)}</td><td>${esc(u.perfil)}</td>
-        <td>${u.ativo === 'SIM' ? 'Ativo' : 'Inativo'}${u.trocar_senha === 'SIM' ? ' · trocar senha' : ''}</td>
-        <td class="linha-btn">
-          <button class="btn claro peq" data-act="u-perfil" data-l="${esc(u.login)}" data-n="${esc(u.nome)}" data-p="${esc(u.perfil)}" data-a="${esc(u.ativo)}">${u.perfil === 'admin' ? 'Tornar consulta' : 'Tornar admin'}</button>
-          <button class="btn claro peq" data-act="u-ativo" data-l="${esc(u.login)}" data-n="${esc(u.nome)}" data-p="${esc(u.perfil)}" data-a="${esc(u.ativo)}">${u.ativo === 'SIM' ? 'Desativar' : 'Reativar'}</button>
-          <button class="btn claro peq" data-act="u-senha" data-l="${esc(u.login)}">Redefinir senha</button></td></tr>`).join('')}
-      </tbody></table></div>
-      <h2>Novo usuário</h2>
-      <form id="fUsr" class="card" style="max-width:520px">
-        <label>Login (sem espaços)</label><input id="ul" required pattern="[a-zA-Z0-9._-]{3,30}" autocapitalize="none">
-        <label>Nome</label><input id="un" required maxlength="80">
-        <label>Perfil</label><select id="up"><option value="consulta">consulta (só visualiza)</option><option value="admin">admin (edita tudo)</option></select>
-        <label>Senha provisória (mín. 6; será trocada no 1º acesso)</label><input id="us" type="text" required minlength="6" autocomplete="off">
-        <button class="btn verde" type="submit">Criar usuário</button></form>`;
-    $('#fUsr').onsubmit = async ev => {
-      ev.preventDefault();
-      try {
-        await api('salvarUsuario', { login: $('#ul').value, nome: $('#un').value, perfil: $('#up').value, senha: $('#us').value, ativo: 'SIM' });
-        aviso('Usuário criado.'); vUsuarios();
-      } catch (er) { aviso(er.message, true); }
-    };
-  }
-
   /* ======================= EVENTOS (delegação) ======================= */
   document.addEventListener('click', async ev => {
     const el = ev.target.closest('[data-act]'); if (!el) return;
@@ -478,15 +447,6 @@
         case 'del-anexo':
           if (!confirm('Remover este anexo?')) return;
           await api('removerAnexo', { arquivo_id: d.id }); aviso('Anexo removido.'); return go('detalhe', d.emb);
-        case 'u-perfil':
-          await api('salvarUsuario', { login: d.l, nome: d.n, perfil: d.p === 'admin' ? 'consulta' : 'admin', ativo: d.a }); return vUsuarios();
-        case 'u-ativo':
-          await api('salvarUsuario', { login: d.l, nome: d.n, perfil: d.p, ativo: d.a === 'SIM' ? 'NAO' : 'SIM' }); return vUsuarios();
-        case 'u-senha': {
-          const nova = prompt('Nova senha provisória para ' + d.l + ' (mín. 6 caracteres):');
-          if (!nova) return;
-          await api('redefinirSenha', { login: d.l, nova }); return void aviso('Senha redefinida. O usuário deverá trocá-la no próximo acesso.');
-        }
       }
     } catch (e) { aviso(e.message, true); }
   });
@@ -502,6 +462,6 @@
       const r = await api('me');
       S.user = r.usuario; S.status = r.status; S.tipos = r.tipos;
       iniciarApp();
-    } catch (e) { S.token = null; guardar('mx_tok', null); telaLogin(); }
+    } catch (e) { telaLogin(); }
   })();
 })();
