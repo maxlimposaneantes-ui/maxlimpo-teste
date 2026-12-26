@@ -131,7 +131,9 @@
       {nome:"Amaciante Floral", img:"amaciante_amaciante-floral-2lt", ...AMAC},
       {nome:"Amaciante Talco",  img:"amaciante_amaciante-talco-2lt",  ...AMAC}]},
     {nome:"Detergente", desc:"Alta espuma e poder desengordurante. Remove gordura, fragrância duradoura. Contém tensoativo biodegradável.", itens:[
-      {nome:"Detergente Maçã", img:"detergente_detergente-maca-2-lt", ...DET}]},
+      {nome:"Detergente Maçã", img:"detergente_detergente-maca-2-lt", ...DET},
+      // Neutro: preços iguais aos do Maçã (a confirmar) e ainda sem código
+      {nome:"Detergente Neutro", img:"detergente_detergente-neutro-limpo", precos:DET.precos.map(x=>({v:x.v,p:x.p})), granel:{p:DET.granel.p}}]},
     {nome:"Lava Roupas", desc:"Sabão líquido que cuida das fibras e das cores. Perfume de longa duração. Limpeza profunda, remove manchas e protege as roupas. Uso geral: roupas brancas e coloridas, algodão, sintéticos e tecidos delicados.", itens:[
       {nome:"Sabão Líquido Floral", img:"lava-roupa_sabao-floral-5l-r", ...SABAO}]},
     {nome:"Limpador Perfumado", desc:"Limpeza diária com perfume de longa duração. Uso geral: pisos, superfícies e azulejos. Pronto para uso, sem diluir.", itens:[
@@ -177,8 +179,8 @@
             <h3 class="nome">${p.nome}</h3>
             ${p.uso ? `<p class="uso">${p.uso}</p>` : ""}
             <div class="precos">
-              ${p.precos.map(x => `<div class="linha"><span>${x.v}<small>cód. ${x.c}</small></span><b>${R(x.p)}</b></div>`).join("")}
-              <div class="linha granel"><span>A granel, por litro<small>cód. ${p.granel.c}</small></span><b>${R(p.granel.p)}</b></div>
+              ${p.precos.map(x => `<div class="linha"><span>${x.v}${x.c ? `<small>cód. ${x.c}</small>` : ""}</span><b>${R(x.p)}</b></div>`).join("")}
+              <div class="linha granel"><span>A granel, por litro${p.granel.c ? `<small>cód. ${p.granel.c}</small>` : ""}</span><b>${R(p.granel.p)}</b></div>
             </div>
             ${MOSTRAR_PEDIDO ? `<a class="pedir" href="${zap(p)}" target="_blank" rel="noopener">Pedir no WhatsApp</a>` : ""}
           </div>
