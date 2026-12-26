@@ -9,7 +9,7 @@
     API_URL: 'https://script.google.com/macros/s/AKfycbxso9J2Als7wP1N-1y4Qg-l_bFR5tOfsPNEOnfCbF8kAP6WRG-XEh38ntdE0we1pRFP/exec' // termina em /exec
   };
 
-  const S = { produtos: [], cfg: {}, qtd: {}, cat: '__todos', q: '', cats: [] };
+  const S = { produtos: [], cfg: {}, qtd: {}, cat: '', q: '', cats: [] };
   const $ = (s, r) => (r || document).querySelector(s);
   const app = () => $('#app');
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -87,6 +87,7 @@
 
   function tela() {
     S.cats = categorias();
+    if (S.cats.indexOf(S.cat) < 0) S.cat = S.cats[0] || '';
     const dias = Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('');
     app().innerHTML = `
       <section class="hero">
@@ -137,7 +138,7 @@
       </form>`;
 
     chips(); pintaLista(); resumoBarra(); $('#bairro').addEventListener('input', resumoBarra);
-    $('#busca').oninput = ev => { S.q = ev.target.value; if (S.q) S.cat = '__todos'; chips(); pintaLista(); };
+    $('#busca').oninput = ev => { S.q = ev.target.value; chips(); pintaLista(); };
     $('#fAss').onsubmit = enviar;
     $('#tel').oninput = ev => {
       let d = ev.target.value.replace(/\D/g, '').slice(0, 11);
@@ -146,15 +147,16 @@
   }
 
   function chips() {
-    const lista = [['__todos', 'Todos', '']].concat(S.cats.map(c => [c, c, '']));
-    $('#chips').innerHTML = lista.map(c => `<button type="button" class="${c[2]} ${S.cat === c[0] ? 'on' : ''}" data-c="${esc(c[0])}">${esc(c[1])}</button>`).join('');
-    $('#chips').querySelectorAll('button').forEach(b => { b.onclick = () => { S.cat = b.dataset.c; chips(); pintaLista(); }; });
+    // sem aba "Todos": a lista completa ficava longa; a busca procura em todas as categorias
+    const lista = S.cats.map(c => [c, c, '']), buscando = !!semAcento(S.q).trim();
+    $('#chips').innerHTML = lista.map(c => `<button type="button" class="${c[2]} ${!buscando && S.cat === c[0] ? 'on' : ''}" data-c="${esc(c[0])}">${esc(c[1])}</button>`).join('');
+    $('#chips').querySelectorAll('button').forEach(b => { b.onclick = () => { S.cat = b.dataset.c; S.q = $('#busca').value = ''; chips(); pintaLista(); }; });
   }
 
   function visiveis() {
     const q = semAcento(S.q).trim();
     return S.produtos.filter(p => {
-      if (S.cat !== '__todos' && p.categoria !== S.cat) return false;
+      if (!q && p.categoria !== S.cat) return false;
       if (q && semAcento(p.nome + ' ' + p.volume + ' ' + p.categoria).indexOf(q) < 0) return false;
       return true;
     });
