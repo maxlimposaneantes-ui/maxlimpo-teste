@@ -75,28 +75,8 @@
   }
 
   /* ======================= LOGIN / SESSÃO ======================= */
-  function telaLogin(msg) {
-    $('#topo').hidden = true;
-    app().innerHTML = `<div class="card login">
-      <img src="logo-recortado.webp" alt="MAXLIMPO">
-      <h1 style="text-align:center">Acompanhamento de Fretes</h1>
-      ${msg ? `<p class="chip vermelho">${esc(msg)}</p>` : ''}
-      <form id="fLogin" autocomplete="on">
-        <label for="lg">Usuário</label><input id="lg" name="username" autocomplete="username" autocapitalize="none" required>
-        <label for="sn">Senha</label><input id="sn" name="password" type="password" autocomplete="current-password" required>
-        <button class="btn" style="width:100%" type="submit">Entrar</button>
-      </form>
-      <p style="text-align:center;margin-top:14px"><a href="index.html" style="color:var(--suave);font-size:.85rem">← Voltar ao site</a></p></div>`;
-    $('#fLogin').onsubmit = async ev => {
-      ev.preventDefault();
-      const b = $('button', ev.target); b.disabled = true; b.textContent = 'Entrando…';
-      try {
-        const r = await api('login', { login: $('#lg').value, senha: $('#sn').value });
-        S.token = r.token; S.user = r.usuario; S.status = r.status; S.tipos = r.tipos; guardar('mx_tok', r.token);
-        iniciarApp();
-      } catch (e) { b.disabled = false; b.textContent = 'Entrar'; aviso(e.message, true); }
-    };
-  }
+  /* a entrada é única: entrar.html */
+  function telaLogin() { location.replace('entrar.html'); }
 
   async function iniciarApp() {
     if (S.user.trocar_senha === 'SIM') return telaSenha(true);
@@ -105,9 +85,8 @@
   }
 
   function sair(expirou) {
-    if (S.token && !expirou) { api('sair').catch(() => { }); }
-    S.token = null; S.user = null; guardar('mx_tok', null);
-    telaLogin(expirou ? 'Sessão expirada. Entre novamente.' : '');
+    if (expirou) { guardar('mx_tok', null); location.replace('entrar.html?expirou=1'); }
+    else location.href = 'entrar.html?sair=1';
   }
 
   function telaSenha(forcada) {
@@ -140,6 +119,7 @@
     t.innerHTML = `<div class="topo-in">
       <img src="logo-recortado.webp" alt="MAXLIMPO"><span class="tt">Fretes</span>
       <span class="quem">${esc(S.user.nome)} · ${esc(S.user.perfil)}</span>
+      <a class="btn claro peq" style="text-decoration:none" href="entrar.html">Início</a>
       <button class="btn claro peq" data-act="sair">Sair</button>
       ${itens.length ? '<nav class="menu">' + itens.map(i => `<button data-act="go" data-v="${i[0]}" class="${S.view === i[0] ? 'on' : ''}">${i[1]}</button>`).join('') + '</nav>' : ''}
     </div>`;

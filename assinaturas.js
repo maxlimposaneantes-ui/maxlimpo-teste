@@ -65,55 +65,8 @@
   async function carregar() { aplica(await api('painel')); }
 
   /* ======================= LOGIN / SESSÃO ======================= */
-  function telaLogin(msg) {
-    $('#topo').hidden = true;
-    app().innerHTML = `<div class="card login">
-      <img src="logo-recortado.webp" alt="MAXLIMPO">
-      <h1 style="text-align:center">Assinaturas</h1>
-      ${msg ? `<p class="chip vermelho">${esc(msg)}</p>` : ''}
-      <form id="fLogin" autocomplete="on">
-        <label for="lg">Usuário</label><input id="lg" name="username" autocomplete="username" autocapitalize="none" required>
-        <label for="sn">Senha</label><input id="sn" name="password" type="password" autocomplete="current-password" required>
-        <button class="btn" style="width:100%" type="submit">Entrar</button>
-      </form>
-      <p style="text-align:center;margin-top:10px"><button type="button" class="btn claro peq" data-act="esqueci">Esqueci a senha</button></p>
-      <p style="text-align:center;margin-top:14px"><a href="index.html" style="color:var(--suave);font-size:.85rem">← Voltar ao site</a></p></div>`;
-    $('#fLogin').onsubmit = async ev => {
-      ev.preventDefault();
-      const b = $('button', ev.target); b.disabled = true; b.textContent = 'Entrando…';
-      try {
-        const r = await api('login', { login: $('#lg').value, senha: $('#sn').value });
-        S.token = r.token; S.user = r.usuario; S.K = r.constantes; guardar('mx_tok_ass', r.token);
-        iniciarApp();
-      } catch (e) { b.disabled = false; b.textContent = 'Entrar'; aviso(e.message, true); }
-    };
-  }
-
-  /* recuperação por código enviado ao e-mail cadastrado no usuário */
-  function telaRecuperar() {
-    app().innerHTML = `<div class="card login">
-      <h1 style="text-align:center">Recuperar senha</h1>
-      <form id="fCod"><label for="re">Usuário ou e-mail</label><input id="re" autocapitalize="none" required value="${esc(($('#lg') || {}).value || '')}">
-        <button class="btn" style="width:100%" type="submit">Enviar código por e-mail</button></form>
-      <form id="fNova" hidden>
-        <label for="rc">Código recebido</label><input id="rc" inputmode="numeric" maxlength="6" required>
-        <label for="rn">Nova senha (mín. 6 caracteres)</label><input id="rn" type="password" autocomplete="new-password" minlength="6" required>
-        <button class="btn verde" style="width:100%" type="submit">Salvar nova senha</button></form>
-      <p style="text-align:center;margin-top:14px"><button type="button" class="btn claro peq" data-act="voltar-login">← Voltar</button></p></div>`;
-    $('#fCod').onsubmit = async ev => {
-      ev.preventDefault();
-      const b = $('button', ev.target); b.disabled = true;
-      try { const r = await api('pedirCodigo', { tipo: 'admin', email: $('#re').value }); aviso(r.msg); $('#fNova').hidden = false; $('#rc').focus(); }
-      catch (e) { aviso(e.message, true); }
-      b.disabled = false;
-    };
-    $('#fNova').onsubmit = async ev => {
-      ev.preventDefault();
-      const b = $('button', ev.target); b.disabled = true;
-      try { await api('definirSenha', { tipo: 'admin', email: $('#re').value, codigo: $('#rc').value, nova: $('#rn').value }); telaLogin(); aviso('Senha alterada. Entre com a nova senha.'); }
-      catch (e) { b.disabled = false; aviso(e.message, true); }
-    };
-  }
+  /* a entrada é única: entrar.html */
+  function telaLogin() { location.replace('entrar.html'); }
 
   async function iniciarApp() {
     if (S.user.trocar_senha === 'SIM') return telaSenha(true);
@@ -123,9 +76,8 @@
   }
 
   function sair(expirou) {
-    if (S.token && !expirou) api('sair').catch(() => { });
-    S.token = null; S.user = null; S.d = null; guardar('mx_tok_ass', null);
-    telaLogin(expirou ? 'Sessão expirada. Entre novamente.' : '');
+    if (expirou) { guardar('mx_tok_ass', null); location.replace('entrar.html?expirou=1'); }
+    else location.href = 'entrar.html?sair=1';
   }
 
   function telaSenha(forcada) {
@@ -168,6 +120,7 @@
     t.innerHTML = `<div class="topo-in">
       <img src="logo-recortado.webp" alt="MAXLIMPO"><span class="tt">Assinaturas</span>
       <span class="quem">${esc(S.user.nome)} · ${esc(S.user.perfil)}</span>
+      <a class="btn claro peq" style="text-decoration:none" href="entrar.html">Início</a>
       <button class="btn claro peq" data-act="sair">Sair</button>
       ${itens.length ? '<nav class="menu">' + itens.map(i => `<button data-act="go" data-v="${i[0]}" class="${ativa === i[0] ? 'on' : ''}">${i[1]}</button>`).join('') + '</nav>' : ''}
     </div>`;
@@ -687,8 +640,6 @@ ${e.observacoes ? `<div>Obs.: ${esc(cortaNome(e.observacoes, 120))}</div>` : ''}
     try {
       switch (d.act) {
         case 'sair': return sair(false);
-        case 'esqueci': return telaRecuperar();
-        case 'voltar-login': return telaLogin();
         case 'u-email': {
           const email = prompt('E-mail de ' + d.l + ' (para recuperar a senha):', d.e);
           if (email === null) return;

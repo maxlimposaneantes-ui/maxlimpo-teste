@@ -53,63 +53,12 @@
   const quem = () => 'Olá, MAXLIMPO! Sou ' + S.d.cliente.nome + ' (assinatura ' + S.d.cliente.id + ').';
 
   /* ======================= LOGIN E SENHA ======================= */
-  function telaLogin(msg) {
-    app().innerHTML = `<div class="card login">
-      <img src="logo-recortado.webp" alt="MAXLIMPO">
-      <h1 style="text-align:center">Meus pedidos</h1>
-      ${msg ? `<p class="chip vermelho">${esc(msg)}</p>` : ''}
-      <form id="fLogin">
-        <label for="em">E-mail</label><input id="em" type="email" autocomplete="username" autocapitalize="none" required>
-        <label for="sn">Senha</label><input id="sn" type="password" autocomplete="current-password" required>
-        <button class="btn" style="width:100%" type="submit">Entrar</button>
-      </form>
-      <p style="text-align:center;margin-top:10px"><button type="button" class="btn claro peq" id="esq">Primeiro acesso / esqueci a senha</button></p>
-      <p style="text-align:center;margin-top:10px">${botaoZap('Olá, MAXLIMPO! Preciso de ajuda para acessar meus pedidos.', 'Falar no WhatsApp', true)}</p></div>`;
-    $('#esq').onclick = telaCodigo;
-    $('#fLogin').onsubmit = async ev => {
-      ev.preventDefault();
-      const b = $('button', ev.target); b.disabled = true; b.textContent = 'Entrando…';
-      try {
-        const r = await api('clienteLogin', { email: $('#em').value, senha: $('#sn').value });
-        S.token = r.token; S.d = r; guardar(r.token); painel();
-      } catch (e) { b.disabled = false; b.textContent = 'Entrar'; aviso(e.message, true); }
-    };
-  }
-
-  function telaCodigo() {
-    const email = ($('#em') || {}).value || '';
-    app().innerHTML = `<div class="card login">
-      <h1 style="text-align:center">Criar ou recuperar senha</h1>
-      <p class="emb-meta">Use o mesmo e-mail da assinatura. O acesso é liberado depois que a assinatura é aprovada.</p>
-      <form id="fCod"><label for="re">E-mail</label><input id="re" type="email" autocapitalize="none" required value="${esc(email)}">
-        <button class="btn" style="width:100%" type="submit">Enviar código por e-mail</button></form>
-      <form id="fNova" hidden>
-        <label for="rc">Código recebido</label><input id="rc" inputmode="numeric" maxlength="6" required>
-        <label for="rn">Nova senha (mín. 6 caracteres)</label><input id="rn" type="password" autocomplete="new-password" minlength="6" required>
-        <label for="rr">Repita a nova senha</label><input id="rr" type="password" autocomplete="new-password" minlength="6" required>
-        <button class="btn verde" style="width:100%" type="submit">Salvar senha</button></form>
-      <p style="text-align:center;margin-top:14px"><button type="button" class="btn claro peq" id="volta">← Voltar</button></p></div>`;
-    $('#volta').onclick = () => telaLogin();
-    $('#fCod').onsubmit = async ev => {
-      ev.preventDefault();
-      const b = $('button', ev.target); b.disabled = true;
-      try { const r = await api('pedirCodigo', { tipo: 'cliente', email: $('#re').value }); aviso(r.msg); $('#fNova').hidden = false; $('#rc').focus(); }
-      catch (e) { aviso(e.message, true); }
-      b.disabled = false;
-    };
-    $('#fNova').onsubmit = async ev => {
-      ev.preventDefault();
-      if ($('#rn').value !== $('#rr').value) return aviso('As senhas não conferem.', true);
-      const b = $('button', ev.target); b.disabled = true;
-      try { await api('definirSenha', { tipo: 'cliente', email: $('#re').value, codigo: $('#rc').value, nova: $('#rn').value }); telaLogin(); aviso('Senha salva. Entre com ela.'); }
-      catch (e) { b.disabled = false; aviso(e.message, true); }
-    };
-  }
+  /* a entrada é única: entrar.html */
+  function telaLogin() { location.replace('entrar.html'); }
 
   function sair(expirou) {
-    if (S.token && !expirou) api('clienteSair').catch(() => { });
-    S.token = null; S.d = null; guardar(null);
-    telaLogin(expirou ? 'Sessão expirada. Entre novamente.' : '');
+    if (expirou) { guardar(null); location.replace('entrar.html?expirou=1'); }
+    else location.href = 'entrar.html?sair=1';
   }
 
   /* ======================= PEDIDOS POR MÊS ======================= */
@@ -214,6 +163,9 @@
     S.token = lido();
     if (!S.token) return telaLogin();
     try { S.d = await api('clientePainel'); painel(); }
-    catch (e) { S.token = null; guardar(null); telaLogin(); aviso(e.message, true); }
+    catch (e) {
+      if (/Sessão expirada/.test(e.message)) return; // sair() já redirecionou
+      app().innerHTML = `<div class="card login"><p>${esc(e.message)}</p><a class="btn" href="cliente.html">Tentar de novo</a> <a class="btn claro" href="entrar.html?sair=1">Sair</a></div>`;
+    }
   })();
 })();

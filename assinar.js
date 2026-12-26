@@ -100,7 +100,7 @@
           <li>Pagamento por <b>Pix</b>, sem cartão e sem taxa de adesão</li>
         </ul>
       </section>
-      <p style="text-align:center;margin-bottom:6px"><a href="cliente.html">Já é assinante? Veja seus pedidos</a></p>
+      <p style="text-align:center;margin-bottom:6px"><a href="entrar.html">Já é assinante? Veja seus pedidos</a></p>
 
       <form id="fAss" novalidate>
         <h2 class="passo"><span>1</span>Escolha os produtos</h2>

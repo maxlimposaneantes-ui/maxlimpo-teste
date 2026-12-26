@@ -60,3 +60,7 @@ textarea.resumo-txt{min-height:240px;font-family:ui-monospace,Consolas,monospace
 .zona.on,.zona:focus{border-color:var(--verde);background:#f6fbef}
 .zona input{margin-top:8px;max-width:100%}
 .env-total{margin-top:10px}
+
+/* botões em forma de link não podem invadir as linhas vizinhas */
+a.btn{display:inline-block;text-align:center}
+#app p>a.btn{margin:4px 0}
